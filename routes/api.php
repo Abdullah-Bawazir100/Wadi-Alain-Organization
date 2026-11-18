@@ -8,6 +8,4 @@ Route::get('/user', function (Request $request) {
     return $request->user();
 })->middleware('auth:sanctum');
 
-
-// Department Routes
-Route::apiResource('/departments' , DepartmentController::class);
+Route::prefix('v1')->group(base_path('routes/api/v1.php'));
