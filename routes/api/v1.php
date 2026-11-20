@@ -2,7 +2,8 @@
 
 use Illuminate\Support\Facades\Route;
 use App\Modules\Departments\Presentation\API\Controllers\DepartmentController;
+use App\Modules\Departments\Presentation\API\Controllers\DepartmentInvokeController;
 
-Route::prefix('departments')->group(function () {
-    Route::apiResource('/' , DepartmentController::class);
-});
+Route::apiResource('departments' , DepartmentController::class);
+Route::get('deactivate-departments' , [DepartmentInvokeController::class , 'index']);
+Route::get('count-departments' , [DepartmentInvokeController::class , 'countDepartments']);
