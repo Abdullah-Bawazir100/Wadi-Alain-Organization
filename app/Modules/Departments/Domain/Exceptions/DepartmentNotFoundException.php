@@ -2,15 +2,14 @@
 
 namespace App\Modules\Departments\Domain\Exceptions;
 
-use Exception;
+use App\Shared\Exceptions\DomainException;
 
-class DepartmentNotFoundException extends Exception
+class DepartmentNotFoundException extends DomainException
 {
     public function __construct(
         string $message = 'القسم غير موجود.',
         int $code = 404
-    )
-    {
-        parent::__construct($message , $code);
+    ) {
+        parent::__construct($message, $code);
     }
 }

@@ -1,6 +1,5 @@
 <?php
 
-use App\Modules\Departments\Presentation\API\Controllers\DepartmentController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 

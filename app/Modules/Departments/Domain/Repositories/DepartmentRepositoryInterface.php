@@ -1,18 +1,31 @@
 <?php
 
 namespace App\Modules\Departments\Domain\Repositories;
+
 use App\Models\Department;
-use Illuminate\Support\Collection;
+use App\Modules\Departments\Application\DTOs\DepartmentFilterDTO;
+use App\Modules\Departments\Application\DTOs\DepartmentStatsDTO;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 
 interface DepartmentRepositoryInterface
 {
+    /**
+     * @param  array<string, mixed>  $data
+     */
     public function create(array $data): Department;
+
     public function findById(int $id): ?Department;
-    public function getAllActive(): Collection;
-    public function getAllDeactivate(): Collection;
-    public function update(int $id , array $data): ?Department;
-    public function deactivate(int $id): ?Department;
-    public function countDepartments();
-    public function countActiveDepartments();
-    public function countDeactivateDepartments();
+
+    public function paginate(DepartmentFilterDTO $filter): LengthAwarePaginator;
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    public function update(Department $department, array $data): Department;
+
+    public function deactivate(Department $department): Department;
+
+    public function activate(Department $department): Department;
+
+    public function getStats(): DepartmentStatsDTO;
 }
