@@ -1,59 +1,250 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Wadi Alain Organization — Backend API
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+نظام خلفي (**RESTful API**) لمؤسسة **وادي العين** مبني باستخدام **Laravel 12** ومصمّم بمعمارية **Modular Monolith (Clean Architecture)** لتحقيق أعلى درجات التنظيم، الأمان، قابلية الاختبار، وسهولة التوسع لإضافة موديولات وإصدارات API جديدة (`v1`, `v2`).
 
-## About Laravel
+---
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
+## التقنيات والحزم الرئيسية
 
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
+- **PHP:** `^8.2`
+- **Framework:** Laravel `^12.0`
+- **Authentication:** Laravel Sanctum `^4.0`
+- **Audit Trail / Activity Logs:** `spatie/laravel-activitylog` `^5.0`
+- **Roles & Permissions *(جاهزة للمرحلة القادمة)*:** `spatie/laravel-permission` `^8.3`
+- **HTTP Response Caching:** `spatie/laravel-responsecache` `^8.4`
+- **Testing & Code Style:** PHPUnit `^11.5`, Mockery, Laravel Pint
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+---
 
-## Learning Laravel
+## المعمارية وهيكل المشروع
 
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework. You can also check out [Laravel Learn](https://laravel.com/learn), where you will be guided through building a modern Laravel application.
+يعتمد المشروع على فصل كل ميزة في **Module مستقل** مقسّم إلى 4 طبقات واضحة، مع طبقة مشتركة **`app/Shared`** تمنع الترابط المباشر بين الموديولات:
 
-If you don't feel like reading, [Laracasts](https://laracasts.com) can help. Laracasts contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
+```text
+app/
+├── Models/                                  # Eloquent Models (Department, User)
+├── Shared/
+│   ├── ActivityLog/                         # طبقة الربط السريع لمراقبة أي Module جديد
+│   │   ├── Contracts/ActivityLoggerInterface.php
+│   │   ├── DTOs/RecordActivityDTO.php
+│   │   ├── Enums/ActivityEvent.php
+│   │   └── Traits/HasActivityLog.php
+│   ├── Cache/                               # ApiCacheProfile + ResponseCacheInvalidatorInterface
+│   ├── Exceptions/DomainException.php       # الاستثناء الأساسي لكل استثناءات الدومين
+│   └── Traits/ApiResponseTrait.php          # توحيد استجابات JSON (success, paginated, error)
+└── Modules/
+    ├── Auth/                                # المصادقة، إقفال الدخول، تغيير كلمة المرور الإجباري
+    ├── Departments/                         # إدارة الأقسام والإحصائيات
+    ├── Users/                               # إدارة المستخدمين وربطهم بالأقسام
+    ├── ActivityLogs/                        # استعراض ومراقبة سجلات النشاط والإحصائيات الأسبوعية
+    ├── Archive/                             # (مخطط له لاحقاً)
+    └── Identity/                            # (مخطط له لاحقاً)
+```
 
-## Laravel Sponsors
+كل Module يتبع نفس الطبقات الأربع:
+- **`Domain/`:** واجهات الـ Repositories (`Interfaces`)، خدمات الدومين، واستثناءات الأعمال (`Exceptions`).
+- **`Application/`:** حالات الاستخدام (`Actions`)، كائنات نقل البيانات (`DTOs`)، وخدمات التطبيق (`Services`).
+- **`Infrastructure/`:** التنفيذ الفعلي للـ Repositories، الخدمات المرتبطة بالبنية التحتية، و `ServiceProvider` الخاص بالموديول.
+- **`Presentation/API/`:** `Controllers`، `Requests` (التحقق برسائل عربية)، `Resources`، `Middleware`، وملف مسارات الموديول `Routes/v1.php`.
 
-We would like to extend our thanks to the following sponsors for funding Laravel development. If you are interested in becoming a sponsor, please visit the [Laravel Partners program](https://partners.laravel.com).
+> **تنظيم المسارات للإصدارات (`Versioning`):**
+> لكل موديول ملف `Presentation/API/Routes/v1.php` يتم تجميعها بوضوح في `routes/api/v1.php` تحت البادئة `/api/v1`. وعند الحاجة لإصدار `v2` مستقبلاً، يكفي إنشاء `v2.php` فقط في الموديول المتغيّر وتضمينه في `routes/api/v2.php`.
 
-### Premium Partners
+---
 
-- **[Vehikl](https://vehikl.com)**
-- **[Tighten Co.](https://tighten.co)**
-- **[Kirschbaum Development Group](https://kirschbaumdevelopment.com)**
-- **[64 Robots](https://64robots.com)**
-- **[Curotec](https://www.curotec.com/services/technologies/laravel)**
-- **[DevSquad](https://devsquad.com/hire-laravel-developers)**
-- **[Redberry](https://redberry.international/laravel-development)**
-- **[Active Logic](https://activelogic.com)**
+## الموديولات والميزات المُنجَزة حالياً
 
-## Contributing
+### 1. موديول المصادقة (`Auth`)
+- تسجيل الدخول باستخدام **اسم المستخدم (`user_name`) أو رقم الهاتف (`phone`) أو البريد الإلكتروني (`email`)**.
+- **تغيير كلمة المرور الإجباري عند أول دخول:**
+  - عند تسجيل دخول مستخدم جديد (`must_change_password = true`) يُمنح **توكن مقيّد** بصلاحية `auth:change-password` فقط.
+  - الـ Middleware المخصّص `password.changed` (`EnsurePasswordChanged`) يمنع الدخول لأي مسار محمي بالنظام (`403 Forbidden` مع كود `PASSWORD_CHANGE_REQUIRED`) حتى يغيّر كلمة المرور.
+  - عند تغيير كلمة المرور بنجاح: تُلغى التوكنات القديمة ويُصدر توكن جديد بصلاحية كاملة (`*`)، مع منع إعادة استخدام نفس كلمة المرور.
+- **إقفال تسجيل الدخول المؤقت (Login Lockout):**
+  - بعد **5 محاولات خاطئة** (قابلة للتعديل من `.env`) يُقفل تسجيل الدخول للمعرّف والـ IP لمدة **15 دقيقة** (`429 Too Many Requests` + Header `Retry-After`) مع تسجيل حدث `login_locked` في سجل النشاط.
+  - تصفير العدّاد تلقائياً عند تسجيل الدخول بنجاح.
+- **تسجيل الخروج (`Logout`):**
+  - خروج من الجهاز الحالي فقط (الافتراضي) أو من جميع الأجهزة (`all_devices: true`).
 
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
+### 2. موديول الأقسام (`Departments`)
+- إنشاء وتحديث وعرض الأقسام مع التحقق من عدم تكرار الاسم (مع استثناء السجل الحالي عند التحديث).
+- دعم تمرير `is_active` اختيارياً عند الإنشاء والتحديث.
+- إيقاف القسم (`deactivate` / `DELETE`) وإعادة تفعيله (`activate`) مع منع تكرار العملية (`409 Conflict`).
+- عرض الأقسام النشطة، غير النشطة (`/inactive`)، أو الكل (`?status=all`) مع البحث (`search`) والترقيم (`per_page`).
+- إحصائيات الأقسام في استعلام SQL واحد (`/departments/stats`).
+- علاقة `1-M` مع المستخدمين (`nullOnDelete` لحماية المستخدمين عند حذف قسم).
 
-## Code of Conduct
+### 3. موديول المستخدمين (`Users`)
+- إنشاء مستخدم جديد وربطه بقسم نشط (اختيارياً).
+- **اشتقاق `user_name` تلقائياً من `phone`** عند الإنشاء.
+- **توليد كلمة مرور مؤقتة آمنة** (`DefaultPasswordGenerator`) وإرجاعها لمرة واحدة مع تفعيل `must_change_password = true`.
+- جلب جميع المستخدمين مع Eager Loading للقسم، الترقيم، البحث (بالاسم، الهاتف، `user_name`، البريد)، والفلترة بالحالة والقسم (`status`, `department_id`).
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+### 4. موديول سجل النشاط (`ActivityLogs`)
+- **ربط مرن لأي Module جديد:**
+  - إضافة `use HasActivityLog;` في أي Model لتسجيل عمليات `created` / `updated` / `deleted` تلقائياً مع استثناء الحقول الحساسة (`password`, `remember_token`).
+  - حقن `ActivityLoggerInterface` في أي `Action` لتسجيل أحداث مخصصة (`activated`, `deactivated`, `logged_in`, `logged_out`, `password_changed`, `login_locked`, ...).
+- عرض جميع السجلات مع فلترة شاملة (`module`, `event`, `subject_id`, `causer_id`, `from_date`, `to_date`, `search`, `per_page`) وإرجاع الوقت النسبي بالعربية (`time_ago` مثل: `منذ ثانية`، `منذ ساعة`، `منذ يومين`).
+- عرض السجل التاريخي الكامل لأي عنصر محدد (`subject/{module}/{subjectId}`).
+- الإحصائيات العامة والإحصائيات الأسبوعية **(السبت → الجمعة)** بتفصيل يومي لعمليات الإنشاء والتعديل والحذف والتفعيل والإيقاف وأي عمليات مخصصة أخرى، مع إمكانية التنقل بين الأسابيع (`week_offset` أو `date`) ومراجعة سجلات أي أسبوع.
 
-## Security Vulnerabilities
+### 5. طبقة التخزين المؤقت (`Response Cache`)
+- تفعيل `spatie/laravel-responsecache` v8 عبر **`ApiCacheProfile`** مخصّص يدعم طلبات `AJAX / Axios` ويعزل الكاش لكل مستخدم مسجّل.
+- تخزين في مخزن كاش معزول (`responsecache` داخل `storage/framework/cache/responsecache`) حتى لا يتأثر `RateLimiter` عند مسح كاش الاستجابات.
+- **مسح تلقائي للكاش (Auto Invalidation)** عبر Model Events عند أي تغيير في `Department` أو `User` أو تسجيل `Activity` جديد.
 
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
+---
 
-## License
+## خريطة مسارات الـ API (`Base URL: /api/v1`)
 
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+جميع المسارات المحمية تتطلب Header: `Authorization: Bearer <token>` و `Accept: application/json`.
+
+### Auth (`4` مسارات)
+| Method | Endpoint | Middleware | الوصف |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/v1/auth/login` | `throttle:30,1` | تسجيل الدخول (باسم المستخدم / الهاتف / البريد) |
+| `POST` | `/api/v1/auth/change-password` | `auth:sanctum` | تغيير كلمة المرور وإصدار توكن كامل الصلاحية |
+| `POST` | `/api/v1/auth/logout` | `auth:sanctum` | تسجيل الخروج (الجهاز الحالي أو `all_devices: true`) |
+| `GET` | `/api/v1/auth/me` | `auth:sanctum`, `password.changed` | جلب بيانات المستخدم المسجّل حالياً |
+
+### Departments (`9` مسارات)
+| Method | Endpoint | Middleware & Cache | الوصف |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/v1/departments` | `sanctum`, `password.changed`, Cache `300s` | جلب الأقسام (فلاتر: `status`, `search`, `per_page`) |
+| `GET` | `/api/v1/departments/inactive` | `sanctum`, `password.changed`, Cache `300s` | جلب الأقسام غير النشطة فقط |
+| `GET` | `/api/v1/departments/stats` | `sanctum`, `password.changed`, Cache `300s` | إحصائيات الأقسام (الكل، النشط، غير النشط) |
+| `GET` | `/api/v1/departments/{department}` | `sanctum`, `password.changed`, Cache `300s` | عرض بيانات قسم محدد |
+| `POST` | `/api/v1/departments` | `sanctum`, `password.changed` | إنشاء قسم جديد |
+| `PUT/PATCH` | `/api/v1/departments/{department}` | `sanctum`, `password.changed` | تحديث بيانات قسم |
+| `DELETE` | `/api/v1/departments/{department}` | `sanctum`, `password.changed` | إيقاف القسم |
+| `PATCH` | `/api/v1/departments/{department}/deactivate` | `sanctum`, `password.changed` | إيقاف القسم بشكل صريح |
+| `PATCH` | `/api/v1/departments/{department}/activate` | `sanctum`, `password.changed` | إعادة تفعيل القسم |
+
+### Users (`2` مسار)
+| Method | Endpoint | Middleware & Cache | الوصف |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/v1/users` | `sanctum`, `password.changed`, Cache `120s` | جلب جميع المستخدمين (`status`, `department_id`, `search`, `per_page`) |
+| `POST` | `/api/v1/users` | `sanctum`, `password.changed` | إنشاء مستخدم (`user_name` من `phone` + كلمة مرور مؤقتة) |
+
+### Activity Logs (`6` مسارات)
+| Method | Endpoint | Middleware & Cache | الوصف |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/v1/activity-logs` | `sanctum`, `password.changed`, Cache `30s` | عرض السجلات مع فلترة شاملة + `time_ago` |
+| `GET` | `/api/v1/activity-logs/{activityLog}` | `sanctum`, `password.changed`, Cache `600s` | عرض تفاصيل سجل نشاط واحد |
+| `GET` | `/api/v1/activity-logs/subject/{module}/{subjectId}` | `sanctum`, `password.changed`, Cache `30s` | السجل التاريخي الكامل لعنصر محدد |
+| `GET` | `/api/v1/activity-logs/stats` | `sanctum`, `password.changed`, Cache `120s` | إحصائيات عامة أو لموديول محدد (`?module=...`) |
+| `GET` | `/api/v1/activity-logs/stats/weekly` | `sanctum`, `password.changed`, Cache `120s` | إحصائيات الأسبوع (السبت→الجمعة) مع `week_offset` أو `date` |
+| `GET` | `/api/v1/activity-logs/weeks/{week}` | `sanctum`, `password.changed`, Cache `120s` | جلب سجلات أسبوع محدد (تاريخ `YYYY-MM-DD` أو `YYYY-Www`) |
+
+---
+
+## هيكل الاستجابات الموحد (JSON UTF-8)
+
+جميع الاستجابات مُرمّزة بـ `JSON_UNESCAPED_UNICODE` لتظهر العربية واضحة مباشرةً:
+
+**استجابة نجاح:**
+```json
+{
+  "success": true,
+  "message": "تمت العملية بنجاح.",
+  "data": {}
+}
+```
+
+**استجابة مع ترقيم (`Pagination`):**
+```json
+{
+  "success": true,
+  "message": "تم جلب البيانات بنجاح.",
+  "data": [],
+  "meta": {
+    "current_page": 1,
+    "per_page": 15,
+    "total": 42,
+    "last_page": 3
+  }
+}
+```
+
+**استجابة خطأ (`401` / `403` / `404` / `409` / `422` / `429`):**
+```json
+{
+  "success": false,
+  "message": "رسالة الخطأ بالعربية.",
+  "errors": null
+}
+```
+
+---
+
+## التثبيت والتشغيل المحلي
+
+```bash
+# 1. تثبيت الاعتماديات
+composer install
+
+# 2. تهيئة ملف البيئة وتوليد مفتاح التطبيق
+cp .env.example .env
+php artisan key:generate
+
+# 3. تشغيل الهجرات وزرع حساب المدير الافتراضي
+php artisan migrate --seed
+
+# 4. تشغيل السيرفر المحلي
+php artisan serve
+```
+
+### بيانات حساب المدير الافتراضي (`AdminUserSeeder`)
+| الحقل | القيمة |
+| :--- | :--- |
+| `user_name` | `admin` *(أو الهاتف `770000000` أو البريد `admin@wadialain.org`)* |
+| `password` | `Admin@12345` |
+
+> **تنبيه أمني:** يُنصح بتغيير كلمة مرور المدير الافتراضية فور النشر على بيئة الإنتاج.
+
+---
+
+## متغيرات البيئة الاختيارية (`.env`)
+
+```env
+# إعدادات إقفال تسجيل الدخول
+AUTH_LOGIN_MAX_ATTEMPTS=5
+AUTH_LOGIN_LOCKOUT_MINUTES=15
+
+# إعدادات كاش الاستجابات
+RESPONSE_CACHE_ENABLED=true
+RESPONSE_CACHE_DRIVER=file
+```
+
+---
+
+## الاختبارات وفحص جودة الكود
+
+يحتوي المشروع حالياً على **83 اختباراً آلياً (537 assertion)** مقسّمة بين **Unit Tests** (سريعة ومعزولة باستخدام Mockery) و **Feature Tests** (تعمل على `SQLite :memory:` دون المساس بقاعدة البيانات الحقيقية):
+
+```bash
+# تشغيل جميع الاختبارات
+php artisan test
+
+# تشغيل Unit Tests فقط
+php artisan test --testsuite=Unit
+
+# تشغيل Feature Tests فقط
+php artisan test --testsuite=Feature
+
+# تشغيل ملف اختبار محدد
+php artisan test tests/Feature/Auth/AuthApiTest.php
+
+# فحص وتنسيق الكود باستخدام Laravel Pint
+php vendor/bin/pint --test
+```
+
+---
+
+## الميزات القادمة (Roadmap)
+
+- [ ] استكمال باقي عمليات موديول **Users** (عرض مستخدم، تحديث، تفعيل/إيقاف، إحصائيات).
+- [ ] بناء نظام **الأدوار والصلاحيات** باستخدام `spatie/laravel-permission` و Policies.
+- [ ] إضافة جدول وموديول **وثائق المستخدمين (`user_documents`)** بالتخزين الخاص الآمن.
+- [ ] بناء موديول **إعدادات النظام (`Settings`)** للتحكم الديناميكي من الواجهة الأمامية.
+- [ ] بناء موديول **الأرشيف (`Archive`)**.
