@@ -20,6 +20,7 @@ class StoreDepartmentRequest extends FormRequest
         return [
             'name' => ['required', 'string', 'max:255', 'unique:departments,name'],
             'description' => ['nullable', 'string', 'max:1000'],
+            'is_active' => ['sometimes', 'boolean'],
         ];
     }
 
@@ -36,6 +37,8 @@ class StoreDepartmentRequest extends FormRequest
 
             'description.string' => 'وصف القسم يجب أن يكون نصا.',
             'description.max' => 'وصف القسم يجب ألا يتجاوز 1000 حرف.',
+
+            'is_active.boolean' => 'حالة القسم يجب أن تكون نشط أو غير نشط.',
         ];
     }
 }

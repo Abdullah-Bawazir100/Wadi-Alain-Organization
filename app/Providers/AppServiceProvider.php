@@ -2,6 +2,8 @@
 
 namespace App\Providers;
 
+use App\Shared\Cache\Contracts\ResponseCacheInvalidatorInterface;
+use App\Shared\Cache\Services\SpatieResponseCacheInvalidator;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -11,7 +13,10 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->bind(
+            ResponseCacheInvalidatorInterface::class,
+            SpatieResponseCacheInvalidator::class
+        );
     }
 
     /**

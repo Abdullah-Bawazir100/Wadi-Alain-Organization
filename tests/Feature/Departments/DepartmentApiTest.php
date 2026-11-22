@@ -3,13 +3,28 @@
 namespace Tests\Feature\Departments;
 
 use App\Models\Department;
+use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Laravel\Sanctum\Sanctum;
 use Spatie\Activitylog\Models\Activity;
 use Tests\TestCase;
 
 class DepartmentApiTest extends TestCase
 {
     use RefreshDatabase;
+
+    private User $authUser;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->authUser = User::withoutEvents(
+            fn () => User::factory()->create(['must_change_password' => false])
+        );
+
+        Sanctum::actingAs($this->authUser, ['*']);
+    }
 
     public function test_can_list_active_departments_with_pagination(): void
     {
@@ -74,6 +89,20 @@ class DepartmentApiTest extends TestCase
                 ->where('event', 'created')
                 ->exists()
         );
+
+        // Creating a department explicitly marked inactive (is_active: false)
+        $inactiveCreate = $this->postJson('/api/v1/departments', [
+            'name' => 'قسم مؤرشف',
+            'is_active' => false,
+        ]);
+
+        $inactiveCreate->assertCreated()
+            ->assertJsonPath('data.is_active', false);
+
+        $this->assertDatabaseHas('departments', [
+            'name' => 'قسم مؤرشف',
+            'is_active' => false,
+        ]);
     }
 
     public function test_cannot_create_department_with_duplicate_name(): void
@@ -241,5 +270,37 @@ class DepartmentApiTest extends TestCase
                 'active_departments_count' => 0,
                 'inactive_departments_count' => 0,
             ]);
+    }
+
+    public function test_department_routes_require_authentication_and_changed_password(): void
+    {
+        // Unauthenticated -> 401
+        auth()->forgetGuards();
+        $this->getJson('/api/v1/departments')
+            ->assertUnauthorized()
+            ->assertJsonPath('message', 'غير مصرح بالدخول. يرجى تسجيل الدخول أولاً.');
+
+        // User with default password not changed yet -> 403
+        $pendingUser = User::withoutEvents(
+            fn () => User::factory()->create(['must_change_password' => true])
+        );
+        Sanctum::actingAs($pendingUser, ['auth:change-password']);
+
+        $this->getJson('/api/v1/departments')
+            ->assertForbidden()
+            ->assertJsonPath('errors.code', 'PASSWORD_CHANGE_REQUIRED');
+
+        // Authenticated user records causer_id in activity_log
+        Sanctum::actingAs($this->authUser, ['*']);
+        $this->postJson('/api/v1/departments', ['name' => 'قسم الأمن السيبراني'])
+            ->assertCreated();
+
+        $this->assertTrue(
+            Activity::query()
+                ->where('log_name', 'departments')
+                ->where('event', 'created')
+                ->where('causer_id', $this->authUser->id)
+                ->exists()
+        );
     }
 }

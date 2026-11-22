@@ -53,6 +53,13 @@ return [
             'lock_path' => storage_path('framework/cache/data'),
         ],
 
+        'responsecache' => [
+            'driver' => env('RESPONSE_CACHE_DRIVER', 'file'),
+            'path' => storage_path('framework/cache/responsecache'),
+            'lock_path' => storage_path('framework/cache/responsecache'),
+            'serialize' => false,
+        ],
+
         'memcached' => [
             'driver' => 'memcached',
             'persistent_id' => env('MEMCACHED_PERSISTENT_ID'),
