@@ -12,4 +12,17 @@ abstract class DomainException extends Exception
     ) {
         parent::__construct($message, $code);
     }
+
+    public function errors(): mixed
+    {
+        return null;
+    }
+
+    /**
+     * @return array<string, string|int>
+     */
+    public function headers(): array
+    {
+        return [];
+    }
 }

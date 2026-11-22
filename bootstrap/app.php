@@ -1,9 +1,12 @@
 <?php
 
+use App\Modules\Auth\Presentation\API\Middleware\EnsurePasswordChanged;
 use App\Shared\Exceptions\DomainException;
+use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\Request;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -14,9 +17,35 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        //
+        $middleware->alias([
+            'password.changed' => EnsurePasswordChanged::class,
+        ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        $exceptions->render(function (AuthenticationException $exception, Request $request) {
+            if ($request->expectsJson() || $request->is('api/*')) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'غير مصرح بالدخول. يرجى تسجيل الدخول أولاً.',
+                    'errors' => null,
+                ], 401);
+            }
+
+            return null;
+        });
+
+        $exceptions->render(function (ThrottleRequestsException $exception, Request $request) {
+            if ($request->expectsJson() || $request->is('api/*')) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'عدد الطلبات كبير جداً. يرجى المحاولة لاحقاً.',
+                    'errors' => null,
+                ], 429, $exception->getHeaders());
+            }
+
+            return null;
+        });
+
         $exceptions->render(function (DomainException $exception, Request $request) {
             if ($request->expectsJson() || $request->is('api/*')) {
                 $statusCode = ($exception->getCode() >= 400 && $exception->getCode() < 600)
@@ -26,8 +55,8 @@ return Application::configure(basePath: dirname(__DIR__))
                 return response()->json([
                     'success' => false,
                     'message' => $exception->getMessage(),
-                    'errors' => null,
-                ], $statusCode);
+                    'errors' => $exception->errors(),
+                ], $statusCode, $exception->headers());
             }
 
             return null;

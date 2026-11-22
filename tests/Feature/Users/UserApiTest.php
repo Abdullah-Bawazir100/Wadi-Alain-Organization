@@ -1,0 +1,193 @@
+<?php
+
+namespace Tests\Feature\Users;
+
+use App\Models\Department;
+use App\Models\User;
+use Database\Seeders\AdminUserSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
+use Laravel\Sanctum\Sanctum;
+use Spatie\Activitylog\Models\Activity;
+use Tests\TestCase;
+
+class UserApiTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $admin = User::withoutEvents(
+            fn () => User::factory()->create(['must_change_password' => false])
+        );
+
+        Sanctum::actingAs($admin, ['*']);
+    }
+
+    public function test_can_create_user_with_department_auto_username_and_default_password(): void
+    {
+        $department = Department::factory()->active()->create(['name' => 'قسم التقنية']);
+
+        $response = $this->postJson('/api/v1/users', [
+            'name' => 'أحمد محمد',
+            'phone' => '771234567',
+            'email' => 'ahmed@example.com',
+            'department_id' => $department->id,
+        ]);
+
+        $response->assertCreated()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('message', 'تم إنشاء المستخدم بنجاح.')
+            ->assertJsonPath('data.user.name', 'أحمد محمد')
+            ->assertJsonPath('data.user.phone', '771234567')
+            ->assertJsonPath('data.user.user_name', '771234567')
+            ->assertJsonPath('data.user.email', 'ahmed@example.com')
+            ->assertJsonPath('data.user.is_active', true)
+            ->assertJsonPath('data.user.must_change_password', true)
+            ->assertJsonPath('data.user.department', [
+                'id' => $department->id,
+                'name' => 'قسم التقنية',
+            ]);
+
+        $this->assertArrayNotHasKey('password', $response->json('data.user'));
+
+        $temporaryPassword = $response->json('data.temporary_password');
+        $this->assertIsString($temporaryPassword);
+        $this->assertSame(10, strlen($temporaryPassword));
+
+        $user = User::query()->where('phone', '771234567')->firstOrFail();
+        $this->assertSame('771234567', $user->user_name);
+        $this->assertTrue($user->must_change_password);
+        $this->assertTrue(Hash::check($temporaryPassword, $user->password));
+
+        $this->assertTrue(
+            Activity::query()
+                ->where('log_name', 'users')
+                ->where('event', 'created')
+                ->where('subject_id', $user->id)
+                ->exists()
+        );
+    }
+
+    public function test_can_create_user_without_department_or_email(): void
+    {
+        $response = $this->postJson('/api/v1/users', [
+            'name' => 'مدير النظام',
+            'phone' => '770000001',
+        ]);
+
+        $response->assertCreated()
+            ->assertJsonPath('data.user.user_name', '770000001')
+            ->assertJsonPath('data.user.email', null)
+            ->assertJsonPath('data.user.department', null)
+            ->assertJsonPath('data.user.must_change_password', true);
+    }
+
+    public function test_cannot_create_user_with_duplicate_phone_or_email_or_inactive_department(): void
+    {
+        $inactiveDepartment = Department::factory()->inactive()->create();
+        User::factory()->create([
+            'phone' => '771112223',
+            'user_name' => '771112223',
+            'email' => 'taken@example.com',
+        ]);
+
+        $this->postJson('/api/v1/users', [
+            'name' => 'مستخدم مكرر',
+            'phone' => '771112223',
+            'email' => 'taken@example.com',
+            'department_id' => $inactiveDepartment->id,
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors(['phone', 'email', 'department_id']);
+
+        // Missing required fields
+        $this->postJson('/api/v1/users', [])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['name', 'phone']);
+    }
+
+    public function test_users_route_requires_authentication_and_admin_seeder_can_login(): void
+    {
+        auth()->forgetGuards();
+
+        $this->postJson('/api/v1/users', [
+            'name' => 'مستخدم بدون توكن',
+            'phone' => '779999999',
+        ])->assertUnauthorized()
+            ->assertJsonPath('message', 'غير مصرح بالدخول. يرجى تسجيل الدخول أولاً.');
+
+        // Seed admin (idempotent) and login with seeded credentials
+        $this->seed(AdminUserSeeder::class);
+        $this->seed(AdminUserSeeder::class);
+
+        $loginResponse = $this->postJson('/api/v1/auth/login', [
+            'user_name' => 'admin',
+            'password' => 'Admin@12345',
+        ])->assertOk()
+            ->assertJsonPath('data.must_change_password', false);
+
+        auth()->forgetGuards();
+        $this->withToken($loginResponse->json('data.token'))
+            ->postJson('/api/v1/users', [
+                'name' => 'موظف جديد',
+                'phone' => '778888888',
+            ])->assertCreated();
+    }
+
+    public function test_can_list_all_users_with_pagination_department_status_and_search_filters(): void
+    {
+        $tech = Department::factory()->create(['name' => 'قسم التقنية']);
+        $hr = Department::factory()->create(['name' => 'قسم الموارد']);
+
+        User::factory()->active()->forDepartment($tech)->create([
+            'name' => 'سالم أحمد',
+            'phone' => '771000001',
+            'user_name' => '771000001',
+            'email' => 'salem@example.com',
+        ]);
+        User::factory()->inactive()->forDepartment($hr)->create([
+            'name' => 'ليلى ناصر',
+            'phone' => '771000002',
+            'user_name' => '771000002',
+            'email' => 'layla@example.com',
+        ]);
+
+        // Default returns ALL users (1 authenticated admin from setUp + 2 created = 3)
+        $allResponse = $this->getJson('/api/v1/users?per_page=2');
+        $allResponse->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonCount(2, 'data')
+            ->assertJsonPath('meta.total', 3)
+            ->assertJsonPath('meta.per_page', 2)
+            ->assertJsonPath('meta.last_page', 2);
+
+        $this->assertArrayNotHasKey('password', $allResponse->json('data.0'));
+
+        // Filter by status=inactive
+        $this->getJson('/api/v1/users?status=inactive')
+            ->assertOk()
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0.name', 'ليلى ناصر')
+            ->assertJsonPath('data.0.department.name', 'قسم الموارد');
+
+        // Filter by department_id
+        $this->getJson("/api/v1/users?department_id={$tech->id}")
+            ->assertOk()
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0.name', 'سالم أحمد')
+            ->assertJsonPath('data.0.department.id', $tech->id);
+
+        // Search by phone or name
+        $this->getJson('/api/v1/users?search=771000001')
+            ->assertOk()
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0.name', 'سالم أحمد');
+
+        // Invalid filter -> 422
+        $this->getJson('/api/v1/users?status=invalid&per_page=500')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['status', 'per_page']);
+    }
+}

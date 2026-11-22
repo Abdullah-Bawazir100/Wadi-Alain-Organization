@@ -13,6 +13,8 @@ enum ActivityEvent: string
     case ARCHIVED = 'archived';
     case LOGGED_IN = 'logged_in';
     case LOGGED_OUT = 'logged_out';
+    case PASSWORD_CHANGED = 'password_changed';
+    case LOGIN_LOCKED = 'login_locked';
 
     public function label(): string
     {
@@ -26,6 +28,8 @@ enum ActivityEvent: string
             self::ARCHIVED => 'أرشفة',
             self::LOGGED_IN => 'تسجيل دخول',
             self::LOGGED_OUT => 'تسجيل خروج',
+            self::PASSWORD_CHANGED => 'تغيير كلمة المرور',
+            self::LOGIN_LOCKED => 'إقفال تسجيل الدخول',
         };
     }
 }

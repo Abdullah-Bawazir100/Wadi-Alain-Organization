@@ -3,17 +3,30 @@
 namespace Tests\Feature\ActivityLogs;
 
 use App\Models\Department;
+use App\Models\User;
 use App\Shared\ActivityLog\Contracts\ActivityLoggerInterface;
 use App\Shared\ActivityLog\DTOs\RecordActivityDTO;
 use App\Shared\ActivityLog\Enums\ActivityEvent;
 use Carbon\CarbonInterface;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Laravel\Sanctum\Sanctum;
 use Spatie\Activitylog\Models\Activity;
 use Tests\TestCase;
 
 class ActivityLogApiTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $authUser = User::withoutEvents(
+            fn () => User::factory()->create(['must_change_password' => false])
+        );
+
+        Sanctum::actingAs($authUser, ['*']);
+    }
 
     public function test_department_lifecycle_records_structured_activity_logs(): void
     {
@@ -297,5 +310,22 @@ class ActivityLogApiTest extends TestCase
         // Non-numeric IDs -> 404
         $this->getJson('/api/v1/activity-logs/abc')->assertNotFound();
         $this->getJson('/api/v1/activity-logs/subject/departments/abc')->assertNotFound();
+    }
+
+    public function test_activity_log_routes_require_authentication_and_changed_password(): void
+    {
+        auth()->forgetGuards();
+        $this->getJson('/api/v1/activity-logs')
+            ->assertUnauthorized()
+            ->assertJsonPath('message', 'غير مصرح بالدخول. يرجى تسجيل الدخول أولاً.');
+
+        $pendingUser = User::withoutEvents(
+            fn () => User::factory()->create(['must_change_password' => true])
+        );
+        Sanctum::actingAs($pendingUser, ['auth:change-password']);
+
+        $this->getJson('/api/v1/activity-logs/stats/weekly')
+            ->assertForbidden()
+            ->assertJsonPath('errors.code', 'PASSWORD_CHANGE_REQUIRED');
     }
 }
