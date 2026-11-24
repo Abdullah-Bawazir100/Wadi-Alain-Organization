@@ -460,4 +460,45 @@ class UserApiTest extends TestCase
             ->assertJsonPath('meta.total', 1)
             ->assertJsonPath('data.0.name', 'مستخدم موقف 2');
     }
+
+    public function test_cannot_activate_user_while_their_department_is_inactive_until_department_is_activated(): void
+    {
+        $department = Department::factory()->active()->create(['name' => 'قسم المشتريات']);
+        $employee = User::factory()->active()->forDepartment($department)->create(['name' => 'موظف المشتريات']);
+
+        // 1. Deactivate department along with its employee
+        $this->deleteJson("/api/v1/departments/{$department->id}?confirm=true")
+            ->assertOk();
+
+        $this->assertFalse($department->fresh()->is_active);
+        $this->assertFalse($employee->fresh()->is_active);
+
+        // 2. Attempting to activate the employee while department is inactive -> 409 Conflict
+        $this->patchJson("/api/v1/users/{$employee->id}/activate")
+            ->assertConflict()
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('errors.code', 'USER_DEPARTMENT_INACTIVE')
+            ->assertJsonPath('errors.department_id', $department->id)
+            ->assertJsonPath('errors.department_name', 'قسم المشتريات');
+
+        $this->assertFalse($employee->fresh()->is_active);
+
+        // 3. Activate the department first
+        $this->patchJson("/api/v1/departments/{$department->id}/activate")
+            ->assertOk();
+
+        // 4. Now activating the employee succeeds!
+        $this->patchJson("/api/v1/users/{$employee->id}/activate")
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.is_active', true);
+
+        $this->assertTrue($employee->fresh()->is_active);
+
+        // 5. Standalone inactive user (no department) can still be activated directly
+        $standalone = User::factory()->inactive()->create(['department_id' => null]);
+        $this->patchJson("/api/v1/users/{$standalone->id}/activate")
+            ->assertOk()
+            ->assertJsonPath('data.is_active', true);
+    }
 }
