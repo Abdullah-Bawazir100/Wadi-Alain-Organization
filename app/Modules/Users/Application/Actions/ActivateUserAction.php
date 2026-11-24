@@ -3,6 +3,7 @@
 namespace App\Modules\Users\Application\Actions;
 
 use App\Models\User;
+use App\Modules\Users\Domain\Exceptions\CannotChangeOwnStatusException;
 use App\Modules\Users\Domain\Exceptions\UserAlreadyActiveException;
 use App\Modules\Users\Domain\Exceptions\UserNotFoundException;
 use App\Modules\Users\Domain\Repositories\UserRepositoryInterface;
@@ -19,14 +20,19 @@ class ActivateUserAction
 
     /**
      * @throws UserNotFoundException
+     * @throws CannotChangeOwnStatusException
      * @throws UserAlreadyActiveException
      */
-    public function execute(int $id): User
+    public function execute(int $id, ?int $actorId = null): User
     {
         $user = $this->userRepository->findById($id);
 
         if (! $user) {
             throw new UserNotFoundException;
+        }
+
+        if ($actorId !== null && $user->id === $actorId) {
+            throw new CannotChangeOwnStatusException;
         }
 
         if ($user->is_active) {

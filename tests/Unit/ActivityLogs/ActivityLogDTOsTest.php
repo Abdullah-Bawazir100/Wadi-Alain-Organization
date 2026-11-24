@@ -114,5 +114,8 @@ class ActivityLogDTOsTest extends TestCase
         $this->assertSame('تحديث', ActivityEvent::UPDATED->label());
         $this->assertSame('إيقاف', ActivityEvent::DEACTIVATED->label());
         $this->assertSame('تفعيل', ActivityEvent::ACTIVATED->label());
+        $this->assertSame('تسجيل دخول', ActivityEvent::labelFor('logged_in'));
+        $this->assertSame('custom_event', ActivityEvent::labelFor('custom_event'));
+        $this->assertNull(ActivityEvent::labelFor(null));
     }
 }

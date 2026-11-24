@@ -2,6 +2,7 @@
 
 namespace App\Modules\ActivityLogs\Presentation\API\Resources;
 
+use App\Shared\ActivityLog\Enums\ActivityEvent;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -18,7 +19,7 @@ class ActivityLogResource extends JsonResource
         return [
             'id' => $this->id,
             'module' => $this->log_name,
-            'event' => $this->event,
+            'event' => ActivityEvent::labelFor($this->event),
             'description' => $this->description,
             'subject' => $this->subject_type ? [
                 'type' => class_basename($this->subject_type),

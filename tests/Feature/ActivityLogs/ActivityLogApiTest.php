@@ -56,7 +56,7 @@ class ActivityLogApiTest extends TestCase
             ->assertJsonPath('meta.total', 4);
 
         $events = collect($subjectLogs->json('data'))->pluck('event')->all();
-        $this->assertSame(['activated', 'deactivated', 'updated', 'created'], $events);
+        $this->assertSame(['تفعيل', 'إيقاف', 'تحديث', 'إنشاء'], $events);
     }
 
     public function test_can_filter_activity_logs_by_module_event_and_search(): void
@@ -74,7 +74,7 @@ class ActivityLogApiTest extends TestCase
         $archiveLogs->assertOk()
             ->assertJsonPath('meta.total', 1)
             ->assertJsonPath('data.0.module', 'archive')
-            ->assertJsonPath('data.0.event', 'archived')
+            ->assertJsonPath('data.0.event', 'أرشفة')
             ->assertJsonPath('data.0.properties.document_number', 101);
 
         $this->assertNotEmpty($archiveLogs->json('data.0.time_ago'));
@@ -96,7 +96,7 @@ class ActivityLogApiTest extends TestCase
             ->assertJsonPath('success', true)
             ->assertJsonPath('data.id', $log->id)
             ->assertJsonPath('data.module', 'departments')
-            ->assertJsonPath('data.event', 'created');
+            ->assertJsonPath('data.event', 'إنشاء');
 
         $this->getJson('/api/v1/activity-logs/999999')
             ->assertNotFound()
