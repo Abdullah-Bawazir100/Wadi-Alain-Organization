@@ -46,6 +46,38 @@ class UserController extends Controller
         );
     }
 
+    public function active(IndexUserRequest $request): JsonResponse
+    {
+        $filter = UserFilterDTO::fromArray([
+            ...$request->validated(),
+            'status' => UserFilterDTO::STATUS_ACTIVE,
+        ]);
+        $users = $this->getUsersAction->execute($filter);
+
+        return $this->paginated(
+            paginator: $users,
+            resourceClass: UserResource::class,
+            message: 'تم جلب المستخدمين النشطين بنجاح.',
+            statusCode: 200
+        );
+    }
+
+    public function inactive(IndexUserRequest $request): JsonResponse
+    {
+        $filter = UserFilterDTO::fromArray([
+            ...$request->validated(),
+            'status' => UserFilterDTO::STATUS_INACTIVE,
+        ]);
+        $users = $this->getUsersAction->execute($filter);
+
+        return $this->paginated(
+            paginator: $users,
+            resourceClass: UserResource::class,
+            message: 'تم جلب المستخدمين الموقفين بنجاح.',
+            statusCode: 200
+        );
+    }
+
     public function show(int $user): JsonResponse
     {
         $foundUser = $this->findUserByIdAction->execute($user);

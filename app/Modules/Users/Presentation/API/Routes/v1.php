@@ -9,6 +9,8 @@ Route::middleware(['auth:sanctum', 'password.changed'])->group(function () {
     // Cached read endpoints (2 minutes)
     Route::middleware(CacheResponse::for(lifetime: 120))->group(function () {
         Route::get('users/stats', UserStatsController::class);
+        Route::get('users/active', [UserController::class, 'active']);
+        Route::get('users/inactive', [UserController::class, 'inactive']);
         Route::get('users', [UserController::class, 'index']);
         Route::get('users/{user}', [UserController::class, 'show'])->whereNumber('user');
     });
