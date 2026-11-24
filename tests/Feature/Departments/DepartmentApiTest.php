@@ -303,4 +303,41 @@ class DepartmentApiTest extends TestCase
                 ->exists()
         );
     }
+
+    public function test_can_fetch_departments_users_stats_sorted_by_users_count(): void
+    {
+        $tech = Department::factory()->active()->create(['name' => 'قسم التقنية']);
+        $hr = Department::factory()->inactive()->create(['name' => 'قسم الموارد البشرية']);
+        $empty = Department::factory()->active()->create(['name' => 'قسم التخطيط']);
+
+        User::withoutEvents(function () use ($tech, $hr): void {
+            User::factory()->count(3)->forDepartment($tech)->create();
+            User::factory()->count(1)->forDepartment($hr)->create();
+        });
+
+        $response = $this->getJson('/api/v1/departments/stats/users');
+
+        $response->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('message', 'تم جلب إحصائيات المستخدمين في الأقسام بنجاح.')
+            ->assertJsonCount(3, 'data')
+            ->assertJsonPath('data.0', [
+                'id' => $tech->id,
+                'name' => 'قسم التقنية',
+                'users_count' => 3,
+                'is_active' => true,
+            ])
+            ->assertJsonPath('data.1', [
+                'id' => $hr->id,
+                'name' => 'قسم الموارد البشرية',
+                'users_count' => 1,
+                'is_active' => false,
+            ])
+            ->assertJsonPath('data.2', [
+                'id' => $empty->id,
+                'name' => 'قسم التخطيط',
+                'users_count' => 0,
+                'is_active' => true,
+            ]);
+    }
 }

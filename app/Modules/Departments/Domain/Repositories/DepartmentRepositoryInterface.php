@@ -6,6 +6,7 @@ use App\Models\Department;
 use App\Modules\Departments\Application\DTOs\DepartmentFilterDTO;
 use App\Modules\Departments\Application\DTOs\DepartmentStatsDTO;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Collection;
 
 interface DepartmentRepositoryInterface
 {
@@ -28,4 +29,6 @@ interface DepartmentRepositoryInterface
     public function activate(Department $department): Department;
 
     public function getStats(): DepartmentStatsDTO;
+
+    public function getUsersStats(): Collection;
 }
