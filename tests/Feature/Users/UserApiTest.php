@@ -419,4 +419,45 @@ class UserApiTest extends TestCase
                 'inactive_users_count' => 2,
             ]);
     }
+
+    public function test_can_list_active_and_inactive_users_via_dedicated_routes(): void
+    {
+        $department = Department::factory()->create(['name' => 'قسم التشغيل']);
+
+        User::factory()->active()->forDepartment($department)->create(['name' => 'مستخدم نشط 1']);
+        User::factory()->inactive()->forDepartment($department)->create(['name' => 'مستخدم موقف 1']);
+        User::factory()->inactive()->create(['name' => 'مستخدم موقف 2']);
+
+        // Active users: 1 admin from setUp + 1 active created = 2
+        $activeResponse = $this->getJson('/api/v1/users/active');
+        $activeResponse->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('message', 'تم جلب المستخدمين النشطين بنجاح.')
+            ->assertJsonPath('meta.total', 2);
+
+        $this->assertTrue($activeResponse->json('data.0.is_active'));
+        $this->assertTrue($activeResponse->json('data.1.is_active'));
+
+        // Active users filtered by department
+        $this->getJson("/api/v1/users/active?department_id={$department->id}")
+            ->assertOk()
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0.name', 'مستخدم نشط 1');
+
+        // Inactive users: 2 created
+        $inactiveResponse = $this->getJson('/api/v1/users/inactive');
+        $inactiveResponse->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('message', 'تم جلب المستخدمين الموقفين بنجاح.')
+            ->assertJsonPath('meta.total', 2);
+
+        $this->assertFalse($inactiveResponse->json('data.0.is_active'));
+        $this->assertFalse($inactiveResponse->json('data.1.is_active'));
+
+        // Inactive users filtered by search
+        $this->getJson('/api/v1/users/inactive?search=موقف 2')
+            ->assertOk()
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0.name', 'مستخدم موقف 2');
+    }
 }
