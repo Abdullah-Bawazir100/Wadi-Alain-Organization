@@ -3,12 +3,15 @@
 namespace App\Modules\Departments\Infrastructure\Repositories;
 
 use App\Models\Department;
+use App\Models\User;
 use App\Modules\Departments\Application\DTOs\DepartmentFilterDTO;
 use App\Modules\Departments\Application\DTOs\DepartmentStatsDTO;
 use App\Modules\Departments\Domain\Repositories\DepartmentRepositoryInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\DB;
+use Laravel\Sanctum\PersonalAccessToken;
 
 class DepartmentRepositoryImplementation implements DepartmentRepositoryInterface
 {
@@ -68,6 +71,47 @@ class DepartmentRepositoryImplementation implements DepartmentRepositoryInterfac
         $department->update(['is_active' => false]);
 
         return $department->refresh();
+    }
+
+    /**
+     * @return array{department: Department, deactivated_users_count: int}
+     */
+    public function deactivateWithUsers(Department $department): array
+    {
+        return DB::transaction(function () use ($department): array {
+            $activeUserIds = $department->users()
+                ->where('is_active', true)
+                ->pluck('id')
+                ->all();
+
+            $department->update(['is_active' => false]);
+
+            if ($activeUserIds !== []) {
+                User::query()
+                    ->whereIn('id', $activeUserIds)
+                    ->update(['is_active' => false]);
+
+                PersonalAccessToken::query()
+                    ->where('tokenable_type', User::class)
+                    ->whereIn('tokenable_id', $activeUserIds)
+                    ->delete();
+            }
+
+            return [
+                'department' => $department->refresh(),
+                'deactivated_users_count' => count($activeUserIds),
+            ];
+        });
+    }
+
+    public function countActiveUsers(Department $department): int
+    {
+        return $department->users()->where('is_active', true)->count();
+    }
+
+    public function hasUser(Department $department, int $userId): bool
+    {
+        return $department->users()->where('id', $userId)->exists();
     }
 
     public function activate(Department $department): Department

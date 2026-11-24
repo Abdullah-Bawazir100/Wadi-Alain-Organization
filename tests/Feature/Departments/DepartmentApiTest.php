@@ -340,4 +340,51 @@ class DepartmentApiTest extends TestCase
                 'is_active' => true,
             ]);
     }
+
+    public function test_deactivating_department_with_active_users_warns_first_then_deactivates_all_on_confirm(): void
+    {
+        $department = Department::factory()->active()->create(['name' => 'قسم المبيعات']);
+        $employeeOne = User::factory()->active()->forDepartment($department)->create(['must_change_password' => false]);
+        $employeeTwo = User::factory()->active()->forDepartment($department)->create(['must_change_password' => false]);
+        $employeeToken = $employeeOne->createToken('mobile', ['*'])->plainTextToken;
+
+        // 1. First attempt without confirm=true -> 409 warning, nothing deactivated
+        $this->deleteJson("/api/v1/departments/{$department->id}")
+            ->assertConflict()
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('errors.code', 'DEPARTMENT_HAS_ACTIVE_USERS')
+            ->assertJsonPath('errors.requires_confirmation', true)
+            ->assertJsonPath('errors.active_users_count', 2);
+
+        $this->assertTrue($department->fresh()->is_active);
+        $this->assertTrue($employeeOne->fresh()->is_active);
+        $this->assertTrue($employeeTwo->fresh()->is_active);
+
+        // 2. Second attempt with confirm=true -> deactivates department + all active users + revokes their tokens
+        $this->deleteJson("/api/v1/departments/{$department->id}?confirm=true")
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('message', 'تم إيقاف القسم وإيقاف 2 موظف تابع له بنجاح.')
+            ->assertJsonPath('data.is_active', false);
+
+        $this->assertFalse($department->fresh()->is_active);
+        $this->assertFalse($employeeOne->fresh()->is_active);
+        $this->assertFalse($employeeTwo->fresh()->is_active);
+        $this->assertSame(0, $employeeOne->tokens()->count());
+
+        // Employee's token is immediately rejected
+        auth()->forgetGuards();
+        $this->withToken($employeeToken)
+            ->getJson('/api/v1/auth/me')
+            ->assertUnauthorized();
+
+        // 3. Admin belonging to a department cannot deactivate their own department
+        $ownDepartment = Department::factory()->active()->create(['name' => 'قسم الإدارة']);
+        $this->authUser->update(['department_id' => $ownDepartment->id]);
+        Sanctum::actingAs($this->authUser->fresh(), ['*']);
+
+        $this->deleteJson("/api/v1/departments/{$ownDepartment->id}?confirm=true")
+            ->assertConflict()
+            ->assertJsonPath('message', 'لا يمكنك إيقاف قسم تنتمي إليه لأن ذلك سيؤدي لإيقاف حسابك الشخصي.');
+    }
 }

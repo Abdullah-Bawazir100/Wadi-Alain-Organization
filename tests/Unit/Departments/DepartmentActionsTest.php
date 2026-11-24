@@ -13,8 +13,10 @@ use App\Modules\Departments\Application\Actions\UpdateDepartmentAction;
 use App\Modules\Departments\Application\DTOs\CreateDepartmentDTO;
 use App\Modules\Departments\Application\DTOs\DepartmentStatsDTO;
 use App\Modules\Departments\Application\DTOs\UpdateDepartmentDTO;
+use App\Modules\Departments\Domain\Exceptions\CannotDeactivateOwnDepartmentException;
 use App\Modules\Departments\Domain\Exceptions\DepartmentAlreadyActiveException;
 use App\Modules\Departments\Domain\Exceptions\DepartmentAlreadyDeactivatedException;
+use App\Modules\Departments\Domain\Exceptions\DepartmentHasActiveUsersException;
 use App\Modules\Departments\Domain\Exceptions\DepartmentNotFoundException;
 use App\Modules\Departments\Domain\Repositories\DepartmentRepositoryInterface;
 use App\Shared\ActivityLog\Contracts\ActivityLoggerInterface;
@@ -89,13 +91,14 @@ class DepartmentActionsTest extends TestCase
         $action->execute(5);
     }
 
-    public function test_deactivate_department_deactivates_and_records_activity(): void
+    public function test_deactivate_department_deactivates_empty_department_and_records_activity(): void
     {
         $department = new Department(['name' => 'نشط', 'is_active' => true]);
         $deactivated = new Department(['name' => 'نشط', 'is_active' => false]);
 
         $repository = Mockery::mock(DepartmentRepositoryInterface::class);
         $repository->shouldReceive('findById')->once()->with(5)->andReturn($department);
+        $repository->shouldReceive('countActiveUsers')->once()->with($department)->andReturn(0);
         $repository->shouldReceive('deactivate')->once()->with($department)->andReturn($deactivated);
 
         $logger = Mockery::mock(ActivityLoggerInterface::class);
@@ -104,8 +107,79 @@ class DepartmentActionsTest extends TestCase
             ->with(Mockery::on(fn (RecordActivityDTO $dto): bool => $dto->logName === 'departments' && $dto->event === 'deactivated'));
 
         $action = new DeactivateDepartmentAction($repository, $logger);
+        $result = $action->execute(5);
 
-        $this->assertSame($deactivated, $action->execute(5));
+        $this->assertSame($deactivated, $result->department);
+        $this->assertSame(0, $result->deactivatedUsersCount);
+    }
+
+    public function test_deactivate_department_with_active_users_requires_confirmation(): void
+    {
+        $department = new Department(['name' => 'قسم به موظفون', 'is_active' => true]);
+
+        $repository = Mockery::mock(DepartmentRepositoryInterface::class);
+        $repository->shouldReceive('findById')->once()->with(6)->andReturn($department);
+        $repository->shouldReceive('countActiveUsers')->once()->with($department)->andReturn(3);
+        $repository->shouldReceive('hasUser')->once()->with($department, 1)->andReturn(false);
+        $repository->shouldNotReceive('deactivateWithUsers');
+
+        $logger = Mockery::mock(ActivityLoggerInterface::class);
+        $logger->shouldNotReceive('record');
+
+        $action = new DeactivateDepartmentAction($repository, $logger);
+
+        $this->expectException(DepartmentHasActiveUsersException::class);
+        $this->expectExceptionCode(409);
+
+        $action->execute(6, confirm: false, actorId: 1);
+    }
+
+    public function test_deactivate_department_prevents_deactivating_own_department(): void
+    {
+        $department = new Department(['name' => 'قسمي', 'is_active' => true]);
+
+        $repository = Mockery::mock(DepartmentRepositoryInterface::class);
+        $repository->shouldReceive('findById')->once()->with(6)->andReturn($department);
+        $repository->shouldReceive('countActiveUsers')->once()->with($department)->andReturn(2);
+        $repository->shouldReceive('hasUser')->once()->with($department, 1)->andReturn(true);
+
+        $logger = Mockery::mock(ActivityLoggerInterface::class);
+        $logger->shouldNotReceive('record');
+
+        $action = new DeactivateDepartmentAction($repository, $logger);
+
+        $this->expectException(CannotDeactivateOwnDepartmentException::class);
+        $this->expectExceptionCode(409);
+
+        $action->execute(6, confirm: true, actorId: 1);
+    }
+
+    public function test_deactivate_department_with_confirmation_deactivates_department_and_users(): void
+    {
+        $department = new Department(['name' => 'قسم التقنية', 'is_active' => true]);
+        $deactivated = new Department(['name' => 'قسم التقنية', 'is_active' => false]);
+
+        $repository = Mockery::mock(DepartmentRepositoryInterface::class);
+        $repository->shouldReceive('findById')->once()->with(6)->andReturn($department);
+        $repository->shouldReceive('countActiveUsers')->once()->with($department)->andReturn(2);
+        $repository->shouldReceive('hasUser')->once()->with($department, 1)->andReturn(false);
+        $repository->shouldReceive('deactivateWithUsers')->once()->with($department)->andReturn([
+            'department' => $deactivated,
+            'deactivated_users_count' => 2,
+        ]);
+
+        $logger = Mockery::mock(ActivityLoggerInterface::class);
+        $logger->shouldReceive('record')
+            ->once()
+            ->with(Mockery::on(fn (RecordActivityDTO $dto): bool => $dto->logName === 'departments'
+                && $dto->event === 'deactivated'
+                && ($dto->properties['deactivated_users_count'] ?? null) === 2));
+
+        $action = new DeactivateDepartmentAction($repository, $logger);
+        $result = $action->execute(6, confirm: true, actorId: 1);
+
+        $this->assertSame($deactivated, $result->department);
+        $this->assertSame(2, $result->deactivatedUsersCount);
     }
 
     public function test_activate_department_throws_409_when_already_active(): void
