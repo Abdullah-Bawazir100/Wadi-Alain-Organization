@@ -232,13 +232,13 @@ class UserApiTest extends TestCase
         $targetToken = $target->createToken('mobile', ['*'])->plainTextToken;
 
         // Cannot deactivate own account -> 409
-        $this->deleteJson("/api/v1/users/{$this->admin->id}")
+        $this->patchJson("/api/v1/users/{$this->admin->id}/deactivate")
             ->assertConflict()
             ->assertJsonPath('success', false)
             ->assertJsonPath('message', 'لا يمكنك إيقاف حسابك الشخصي.');
 
-        // Deactivate target via DELETE -> revokes target's tokens and logs 'deactivated'
-        $this->deleteJson("/api/v1/users/{$target->id}")
+        // Deactivate target via PATCH -> revokes target's tokens and logs 'deactivated'
+        $this->patchJson("/api/v1/users/{$target->id}/deactivate")
             ->assertOk()
             ->assertJsonPath('success', true)
             ->assertJsonPath('data.is_active', false);
@@ -255,7 +255,7 @@ class UserApiTest extends TestCase
         Sanctum::actingAs($this->admin, ['*']);
 
         // Deactivating again -> 409 Conflict
-        $this->deleteJson("/api/v1/users/{$target->id}")
+        $this->patchJson("/api/v1/users/{$target->id}/deactivate")
             ->assertConflict()
             ->assertJsonPath('message', 'المستخدم موقف بالفعل.');
 

@@ -18,6 +18,7 @@ use App\Modules\Departments\Presentation\API\Requests\UpdateDepartmentRequest;
 use App\Modules\Departments\Presentation\API\Resources\DepartmentResource;
 use App\Shared\Traits\ApiResponseTrait;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 
 class DepartmentController extends Controller
 {
@@ -96,24 +97,40 @@ class DepartmentController extends Controller
         );
     }
 
-    public function destroy(int $department): JsonResponse
+    public function destroy(int $department, Request $request): JsonResponse
     {
-        $deactivatedDepartment = $this->deactivateDepartmentAction->execute($department);
+        $result = $this->deactivateDepartmentAction->execute(
+            id: $department,
+            confirm: $request->boolean('confirm'),
+            actorId: $request->user()?->id,
+        );
+
+        $message = $result->deactivatedUsersCount > 0
+            ? "تم إيقاف القسم وإيقاف {$result->deactivatedUsersCount} موظف تابع له بنجاح."
+            : 'تم إيقاف القسم بنجاح.';
 
         return $this->success(
-            data: new DepartmentResource($deactivatedDepartment),
-            message: 'تم إيقاف القسم بنجاح.',
+            data: new DepartmentResource($result->department),
+            message: $message,
             statusCode: 200
         );
     }
 
-    public function deactivate(int $department): JsonResponse
+    public function deactivate(int $department, Request $request): JsonResponse
     {
-        $deactivatedDepartment = $this->deactivateDepartmentAction->execute($department);
+        $result = $this->deactivateDepartmentAction->execute(
+            id: $department,
+            confirm: $request->boolean('confirm'),
+            actorId: $request->user()?->id,
+        );
+
+        $message = $result->deactivatedUsersCount > 0
+            ? "تم إيقاف القسم وإيقاف {$result->deactivatedUsersCount} موظف تابع له بنجاح."
+            : 'تم إيقاف القسم بنجاح.';
 
         return $this->success(
-            data: new DepartmentResource($deactivatedDepartment),
-            message: 'تم إيقاف القسم بنجاح.',
+            data: new DepartmentResource($result->department),
+            message: $message,
             statusCode: 200
         );
     }

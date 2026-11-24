@@ -26,6 +26,15 @@ interface DepartmentRepositoryInterface
 
     public function deactivate(Department $department): Department;
 
+    /**
+     * @return array{department: Department, deactivated_users_count: int}
+     */
+    public function deactivateWithUsers(Department $department): array;
+
+    public function countActiveUsers(Department $department): int;
+
+    public function hasUser(Department $department, int $userId): bool;
+
     public function activate(Department $department): Department;
 
     public function getStats(): DepartmentStatsDTO;
