@@ -18,6 +18,13 @@ class UserRepositoryImplementation implements UserRepositoryInterface
         return User::create($data)->load('department');
     }
 
+    public function findById(int $id): ?User
+    {
+        return User::query()
+            ->with('department')
+            ->find($id);
+    }
+
     public function paginate(UserFilterDTO $filter): LengthAwarePaginator
     {
         return User::query()
@@ -49,5 +56,20 @@ class UserRepositoryImplementation implements UserRepositoryInterface
             )
             ->latest('id')
             ->paginate($filter->perPage);
+    }
+
+    public function deactivate(User $user): User
+    {
+        $user->update(['is_active' => false]);
+        $user->tokens()->delete();
+
+        return $user->refresh()->load('department');
+    }
+
+    public function activate(User $user): User
+    {
+        $user->update(['is_active' => true]);
+
+        return $user->refresh()->load('department');
     }
 }

@@ -1,0 +1,138 @@
+<?php
+
+namespace Tests\Unit\Users;
+
+use App\Models\User;
+use App\Modules\Users\Application\Actions\ActivateUserAction;
+use App\Modules\Users\Application\Actions\DeactivateUserAction;
+use App\Modules\Users\Application\Actions\FindUserByIdAction;
+use App\Modules\Users\Domain\Exceptions\CannotDeactivateSelfException;
+use App\Modules\Users\Domain\Exceptions\UserAlreadyActiveException;
+use App\Modules\Users\Domain\Exceptions\UserAlreadyDeactivatedException;
+use App\Modules\Users\Domain\Exceptions\UserNotFoundException;
+use App\Modules\Users\Domain\Repositories\UserRepositoryInterface;
+use App\Shared\ActivityLog\Contracts\ActivityLoggerInterface;
+use App\Shared\ActivityLog\DTOs\RecordActivityDTO;
+use Mockery;
+use Mockery\Adapter\Phpunit\MockeryPHPUnitIntegration;
+use PHPUnit\Framework\TestCase;
+
+class UserActionsTest extends TestCase
+{
+    use MockeryPHPUnitIntegration;
+
+    public function test_find_user_by_id_throws_404_when_missing(): void
+    {
+        $repository = Mockery::mock(UserRepositoryInterface::class);
+        $repository->shouldReceive('findById')->once()->with(999)->andReturn(null);
+
+        $action = new FindUserByIdAction($repository);
+
+        $this->expectException(UserNotFoundException::class);
+        $this->expectExceptionCode(404);
+
+        $action->execute(999);
+    }
+
+    public function test_deactivate_user_throws_409_when_actor_attempts_to_deactivate_self(): void
+    {
+        $user = new User;
+        $user->setRawAttributes(['id' => 10, 'name' => 'مدير', 'is_active' => true]);
+
+        $repository = Mockery::mock(UserRepositoryInterface::class);
+        $repository->shouldReceive('findById')->once()->with(10)->andReturn($user);
+        $repository->shouldNotReceive('deactivate');
+
+        $logger = Mockery::mock(ActivityLoggerInterface::class);
+        $logger->shouldNotReceive('record');
+
+        $action = new DeactivateUserAction($repository, $logger);
+
+        $this->expectException(CannotDeactivateSelfException::class);
+        $this->expectExceptionCode(409);
+
+        $action->execute(10, actorId: 10);
+    }
+
+    public function test_deactivate_user_throws_409_when_already_inactive(): void
+    {
+        $user = new User;
+        $user->setRawAttributes(['id' => 11, 'name' => 'موقف', 'is_active' => false]);
+
+        $repository = Mockery::mock(UserRepositoryInterface::class);
+        $repository->shouldReceive('findById')->once()->with(11)->andReturn($user);
+
+        $logger = Mockery::mock(ActivityLoggerInterface::class);
+        $logger->shouldNotReceive('record');
+
+        $action = new DeactivateUserAction($repository, $logger);
+
+        $this->expectException(UserAlreadyDeactivatedException::class);
+        $this->expectExceptionCode(409);
+
+        $action->execute(11, actorId: 1);
+    }
+
+    public function test_deactivate_user_deactivates_and_records_activity(): void
+    {
+        $user = new User;
+        $user->setRawAttributes(['id' => 12, 'name' => 'أحمد', 'is_active' => true]);
+
+        $deactivated = new User;
+        $deactivated->setRawAttributes(['id' => 12, 'name' => 'أحمد', 'is_active' => false]);
+
+        $repository = Mockery::mock(UserRepositoryInterface::class);
+        $repository->shouldReceive('findById')->once()->with(12)->andReturn($user);
+        $repository->shouldReceive('deactivate')->once()->with($user)->andReturn($deactivated);
+
+        $logger = Mockery::mock(ActivityLoggerInterface::class);
+        $logger->shouldReceive('record')
+            ->once()
+            ->with(Mockery::on(fn (RecordActivityDTO $dto): bool => $dto->logName === 'users' && $dto->event === 'deactivated'));
+
+        $action = new DeactivateUserAction($repository, $logger);
+
+        $this->assertSame($deactivated, $action->execute(12, actorId: 1));
+    }
+
+    public function test_activate_user_throws_409_when_already_active(): void
+    {
+        $user = new User;
+        $user->setRawAttributes(['id' => 13, 'name' => 'نشط', 'is_active' => true]);
+
+        $repository = Mockery::mock(UserRepositoryInterface::class);
+        $repository->shouldReceive('findById')->once()->with(13)->andReturn($user);
+
+        $logger = Mockery::mock(ActivityLoggerInterface::class);
+        $logger->shouldNotReceive('record');
+
+        $action = new ActivateUserAction($repository, $logger);
+
+        $this->expectException(UserAlreadyActiveException::class);
+        $this->expectExceptionCode(409);
+
+        $action->execute(13);
+    }
+
+    public function test_activate_user_activates_and_records_activity(): void
+    {
+        $user = new User;
+        $user->setRawAttributes(['id' => 14, 'name' => 'سالم', 'is_active' => false]);
+
+        $activated = new User;
+        $activated->setRawAttributes(['id' => 14, 'name' => 'سالم', 'is_active' => true]);
+
+        $repository = Mockery::mock(UserRepositoryInterface::class);
+        $repository->shouldReceive('findById')->once()->with(14)->andReturn($user);
+        $repository->shouldReceive('activate')->once()->with($user)->andReturn($activated);
+
+        $logger = Mockery::mock(ActivityLoggerInterface::class);
+        $logger->shouldReceive('record')
+            ->once()
+            ->with(Mockery::on(fn (RecordActivityDTO $dto): bool => $dto->logName === 'users' && $dto->event === 'activated'));
+
+        $action = new ActivateUserAction($repository, $logger);
+
+        $this->assertSame($activated, $action->execute(14));
+    }
+}

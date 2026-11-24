@@ -15,15 +15,17 @@ class UserApiTest extends TestCase
 {
     use RefreshDatabase;
 
+    private User $admin;
+
     protected function setUp(): void
     {
         parent::setUp();
 
-        $admin = User::withoutEvents(
+        $this->admin = User::withoutEvents(
             fn () => User::factory()->create(['must_change_password' => false])
         );
 
-        Sanctum::actingAs($admin, ['*']);
+        Sanctum::actingAs($this->admin, ['*']);
     }
 
     public function test_can_create_user_with_department_auto_username_and_default_password(): void
@@ -189,5 +191,108 @@ class UserApiTest extends TestCase
         $this->getJson('/api/v1/users?status=invalid&per_page=500')
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['status', 'per_page']);
+    }
+
+    public function test_can_show_user_and_returns_404_when_not_found_or_non_numeric(): void
+    {
+        $department = Department::factory()->create(['name' => 'قسم الحسابات']);
+        $user = User::factory()->forDepartment($department)->create([
+            'name' => 'عمر خالد',
+            'phone' => '772000001',
+            'user_name' => '772000001',
+        ]);
+
+        $response = $this->getJson("/api/v1/users/{$user->id}");
+
+        $response->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.id', $user->id)
+            ->assertJsonPath('data.name', 'عمر خالد')
+            ->assertJsonPath('data.department', [
+                'id' => $department->id,
+                'name' => 'قسم الحسابات',
+            ]);
+
+        $this->assertArrayNotHasKey('password', $response->json('data'));
+
+        $this->getJson('/api/v1/users/999999')
+            ->assertNotFound()
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('message', 'المستخدم غير موجود.');
+
+        $this->getJson('/api/v1/users/invalid-id')->assertNotFound();
+    }
+
+    public function test_can_deactivate_and_activate_user_revoking_tokens_and_preventing_self_deactivation(): void
+    {
+        $target = User::factory()->active()->create([
+            'name' => 'موظف نشط',
+            'must_change_password' => false,
+        ]);
+        $targetToken = $target->createToken('mobile', ['*'])->plainTextToken;
+
+        // Cannot deactivate own account -> 409
+        $this->deleteJson("/api/v1/users/{$this->admin->id}")
+            ->assertConflict()
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('message', 'لا يمكنك إيقاف حسابك الشخصي.');
+
+        // Deactivate target via DELETE -> revokes target's tokens and logs 'deactivated'
+        $this->deleteJson("/api/v1/users/{$target->id}")
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.is_active', false);
+
+        $this->assertSame(0, $target->tokens()->count());
+
+        // Target's existing token is immediately rejected (401)
+        auth()->forgetGuards();
+        $this->withToken($targetToken)
+            ->getJson('/api/v1/auth/me')
+            ->assertUnauthorized();
+
+        // Re-authenticate as admin for remaining assertions
+        Sanctum::actingAs($this->admin, ['*']);
+
+        // Deactivating again -> 409 Conflict
+        $this->deleteJson("/api/v1/users/{$target->id}")
+            ->assertConflict()
+            ->assertJsonPath('message', 'المستخدم موقف بالفعل.');
+
+        // Activate target -> 200 OK
+        $this->patchJson("/api/v1/users/{$target->id}/activate")
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.is_active', true);
+
+        // Activating again -> 409 Conflict
+        $this->patchJson("/api/v1/users/{$target->id}/activate")
+            ->assertConflict()
+            ->assertJsonPath('message', 'المستخدم نشط بالفعل.');
+
+        // Activity logs recorded cleanly without noisy 'updated'
+        $this->assertTrue(
+            Activity::query()
+                ->where('log_name', 'users')
+                ->where('event', 'deactivated')
+                ->where('subject_id', $target->id)
+                ->exists()
+        );
+
+        $this->assertTrue(
+            Activity::query()
+                ->where('log_name', 'users')
+                ->where('event', 'activated')
+                ->where('subject_id', $target->id)
+                ->exists()
+        );
+
+        $this->assertFalse(
+            Activity::query()
+                ->where('log_name', 'users')
+                ->where('event', 'updated')
+                ->where('subject_id', $target->id)
+                ->exists()
+        );
     }
 }

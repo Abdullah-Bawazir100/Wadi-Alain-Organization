@@ -121,11 +121,14 @@ app/
 | `PATCH` | `/api/v1/departments/{department}/deactivate` | `sanctum`, `password.changed` | إيقاف القسم بشكل صريح |
 | `PATCH` | `/api/v1/departments/{department}/activate` | `sanctum`, `password.changed` | إعادة تفعيل القسم |
 
-### Users (`2` مسار)
+### Users (`5` مسارات)
 | Method | Endpoint | Middleware & Cache | الوصف |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/v1/users` | `sanctum`, `password.changed`, Cache `120s` | جلب جميع المستخدمين (`status`, `department_id`, `search`, `per_page`) |
+| `GET` | `/api/v1/users/{user}` | `sanctum`, `password.changed`, Cache `120s` | عرض بيانات مستخدم محدد مع قسمه |
 | `POST` | `/api/v1/users` | `sanctum`, `password.changed` | إنشاء مستخدم (`user_name` من `phone` + كلمة مرور مؤقتة) |
+| `DELETE` | `/api/v1/users/{user}` | `sanctum`, `password.changed` | إيقاف مستخدم وإلغاء جميع توكناته |
+| `PATCH` | `/api/v1/users/{user}/activate` | `sanctum`, `password.changed` | إعادة تفعيل مستخدم |
 
 ### Activity Logs (`6` مسارات)
 | Method | Endpoint | Middleware & Cache | الوصف |
