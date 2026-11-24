@@ -32,4 +32,13 @@ enum ActivityEvent: string
             self::LOGIN_LOCKED => 'إقفال تسجيل الدخول',
         };
     }
+
+    public static function labelFor(?string $event): ?string
+    {
+        if ($event === null) {
+            return null;
+        }
+
+        return self::tryFrom($event)?->label() ?? $event;
+    }
 }

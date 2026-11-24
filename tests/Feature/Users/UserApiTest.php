@@ -295,4 +295,128 @@ class UserApiTest extends TestCase
                 ->exists()
         );
     }
+
+    public function test_can_update_user_syncing_user_name_from_phone_and_clearing_nullable_fields(): void
+    {
+        $oldDepartment = Department::factory()->active()->create(['name' => 'قسم قديم']);
+        $newDepartment = Department::factory()->active()->create(['name' => 'قسم جديد']);
+
+        $user = User::factory()->forDepartment($oldDepartment)->create([
+            'name' => 'أحمد قديم',
+            'phone' => '773000001',
+            'user_name' => '773000001',
+            'email' => 'old@example.com',
+        ]);
+
+        // 1. Update phone -> user_name automatically updates to match phone, and department changes
+        $response = $this->putJson("/api/v1/users/{$user->id}", [
+            'name' => 'أحمد جديد',
+            'phone' => '773000099',
+            'email' => 'old@example.com', // keeping same email works!
+            'department_id' => $newDepartment->id,
+        ]);
+
+        $response->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('message', 'تم تحديث بيانات المستخدم بنجاح.')
+            ->assertJsonPath('data.name', 'أحمد جديد')
+            ->assertJsonPath('data.phone', '773000099')
+            ->assertJsonPath('data.user_name', '773000099')
+            ->assertJsonPath('data.email', 'old@example.com')
+            ->assertJsonPath('data.department', [
+                'id' => $newDepartment->id,
+                'name' => 'قسم جديد',
+            ]);
+
+        // 2. Clear nullable email & department_id to null while keeping same phone
+        $this->patchJson("/api/v1/users/{$user->id}", [
+            'phone' => '773000099',
+            'email' => null,
+            'department_id' => null,
+        ])->assertOk()
+            ->assertJsonPath('data.email', null)
+            ->assertJsonPath('data.department', null);
+
+        $this->assertDatabaseHas('users', [
+            'id' => $user->id,
+            'phone' => '773000099',
+            'user_name' => '773000099',
+            'email' => null,
+            'department_id' => null,
+        ]);
+
+        $this->assertTrue(
+            Activity::query()
+                ->where('log_name', 'users')
+                ->where('event', 'updated')
+                ->where('subject_id', $user->id)
+                ->exists()
+        );
+    }
+
+    public function test_update_user_rejects_duplicate_phone_or_email_or_inactive_department_and_returns_404_when_missing(): void
+    {
+        $inactiveDepartment = Department::factory()->inactive()->create();
+        User::factory()->create([
+            'phone' => '774000001',
+            'user_name' => '774000001',
+            'email' => 'other@example.com',
+        ]);
+        $target = User::factory()->create([
+            'phone' => '774000002',
+            'user_name' => '774000002',
+            'email' => 'target@example.com',
+        ]);
+
+        $this->putJson("/api/v1/users/{$target->id}", [
+            'phone' => '774000001',
+            'email' => 'other@example.com',
+            'department_id' => $inactiveDepartment->id,
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors(['phone', 'email', 'department_id']);
+
+        $this->putJson('/api/v1/users/999999', [
+            'name' => 'غير موجود',
+        ])->assertNotFound()
+            ->assertJsonPath('message', 'المستخدم غير موجود.');
+    }
+
+    public function test_user_cannot_activate_or_change_own_status_via_activate_or_update(): void
+    {
+        // Attempting to activate own account -> 409
+        $this->patchJson("/api/v1/users/{$this->admin->id}/activate")
+            ->assertConflict()
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('message', 'لا يمكنك تغيير حالة حسابك الشخصي (تفعيل أو إيقاف).');
+
+        // Attempting to pass is_active on own update -> 409
+        $this->putJson("/api/v1/users/{$this->admin->id}", [
+            'is_active' => false,
+        ])->assertConflict()
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('message', 'لا يمكنك تغيير حالة حسابك الشخصي (تفعيل أو إيقاف).');
+
+        $this->patchJson("/api/v1/users/{$this->admin->id}", [
+            'is_active' => true,
+        ])->assertConflict()
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('message', 'لا يمكنك تغيير حالة حسابك الشخصي (تفعيل أو إيقاف).');
+    }
+
+    public function test_can_fetch_user_stats(): void
+    {
+        User::factory()->count(3)->active()->create();
+        User::factory()->count(2)->inactive()->create();
+
+        // 1 active admin from setUp + 3 active + 2 inactive = 6 total (4 active, 2 inactive)
+        $this->getJson('/api/v1/users/stats')
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('message', 'تم جلب إحصائيات المستخدمين بنجاح.')
+            ->assertJsonPath('data', [
+                'users_count' => 6,
+                'active_users_count' => 4,
+                'inactive_users_count' => 2,
+            ]);
+    }
 }

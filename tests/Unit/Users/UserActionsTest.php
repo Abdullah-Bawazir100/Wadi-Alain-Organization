@@ -6,6 +6,11 @@ use App\Models\User;
 use App\Modules\Users\Application\Actions\ActivateUserAction;
 use App\Modules\Users\Application\Actions\DeactivateUserAction;
 use App\Modules\Users\Application\Actions\FindUserByIdAction;
+use App\Modules\Users\Application\Actions\GetUserStatsAction;
+use App\Modules\Users\Application\Actions\UpdateUserAction;
+use App\Modules\Users\Application\DTOs\UpdateUserDTO;
+use App\Modules\Users\Application\DTOs\UserStatsDTO;
+use App\Modules\Users\Domain\Exceptions\CannotChangeOwnStatusException;
 use App\Modules\Users\Domain\Exceptions\CannotDeactivateSelfException;
 use App\Modules\Users\Domain\Exceptions\UserAlreadyActiveException;
 use App\Modules\Users\Domain\Exceptions\UserAlreadyDeactivatedException;
@@ -32,6 +37,42 @@ class UserActionsTest extends TestCase
         $this->expectExceptionCode(404);
 
         $action->execute(999);
+    }
+
+    public function test_update_user_throws_404_when_missing(): void
+    {
+        $repository = Mockery::mock(UserRepositoryInterface::class);
+        $repository->shouldReceive('findById')->once()->with(999)->andReturn(null);
+        $repository->shouldNotReceive('update');
+
+        $action = new UpdateUserAction($repository);
+
+        $this->expectException(UserNotFoundException::class);
+        $this->expectExceptionCode(404);
+
+        $action->execute(999, UpdateUserDTO::fromArray(['name' => 'اسم جديد']));
+    }
+
+    public function test_update_user_delegates_synced_data_to_repository(): void
+    {
+        $user = new User(['name' => 'قديم', 'phone' => '771111111']);
+        $updated = new User(['name' => 'جديد', 'phone' => '772222222', 'user_name' => '772222222']);
+        $dto = UpdateUserDTO::fromArray(['name' => 'جديد', 'phone' => '772222222']);
+
+        $repository = Mockery::mock(UserRepositoryInterface::class);
+        $repository->shouldReceive('findById')->once()->with(5)->andReturn($user);
+        $repository->shouldReceive('update')
+            ->once()
+            ->with($user, [
+                'name' => 'جديد',
+                'phone' => '772222222',
+                'user_name' => '772222222',
+            ])
+            ->andReturn($updated);
+
+        $action = new UpdateUserAction($repository);
+
+        $this->assertSame($updated, $action->execute(5, $dto));
     }
 
     public function test_deactivate_user_throws_409_when_actor_attempts_to_deactivate_self(): void
@@ -95,6 +136,43 @@ class UserActionsTest extends TestCase
         $this->assertSame($deactivated, $action->execute(12, actorId: 1));
     }
 
+    public function test_activate_user_throws_409_when_actor_attempts_to_activate_self(): void
+    {
+        $user = new User;
+        $user->setRawAttributes(['id' => 13, 'name' => 'مدير', 'is_active' => true]);
+
+        $repository = Mockery::mock(UserRepositoryInterface::class);
+        $repository->shouldReceive('findById')->once()->with(13)->andReturn($user);
+        $repository->shouldNotReceive('activate');
+
+        $logger = Mockery::mock(ActivityLoggerInterface::class);
+        $logger->shouldNotReceive('record');
+
+        $action = new ActivateUserAction($repository, $logger);
+
+        $this->expectException(CannotChangeOwnStatusException::class);
+        $this->expectExceptionCode(409);
+
+        $action->execute(13, actorId: 13);
+    }
+
+    public function test_update_user_throws_409_when_actor_attempts_to_change_own_status(): void
+    {
+        $user = new User;
+        $user->setRawAttributes(['id' => 15, 'name' => 'مدير', 'is_active' => true]);
+
+        $repository = Mockery::mock(UserRepositoryInterface::class);
+        $repository->shouldReceive('findById')->once()->with(15)->andReturn($user);
+        $repository->shouldNotReceive('update');
+
+        $action = new UpdateUserAction($repository);
+
+        $this->expectException(CannotChangeOwnStatusException::class);
+        $this->expectExceptionCode(409);
+
+        $action->execute(15, UpdateUserDTO::fromArray([]), actorId: 15, attemptedStatusChange: true);
+    }
+
     public function test_activate_user_throws_409_when_already_active(): void
     {
         $user = new User;
@@ -134,5 +212,22 @@ class UserActionsTest extends TestCase
         $action = new ActivateUserAction($repository, $logger);
 
         $this->assertSame($activated, $action->execute(14));
+    }
+
+    public function test_get_user_stats_action_returns_stats_dto(): void
+    {
+        $stats = new UserStatsDTO(total: 8, active: 6, inactive: 2);
+
+        $repository = Mockery::mock(UserRepositoryInterface::class);
+        $repository->shouldReceive('getStats')->once()->andReturn($stats);
+
+        $action = new GetUserStatsAction($repository);
+
+        $this->assertSame($stats, $action->execute());
+        $this->assertSame([
+            'users_count' => 8,
+            'active_users_count' => 6,
+            'inactive_users_count' => 2,
+        ], $stats->toArray());
     }
 }

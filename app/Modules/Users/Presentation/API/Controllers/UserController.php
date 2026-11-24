@@ -8,10 +8,13 @@ use App\Modules\Users\Application\Actions\CreateUserAction;
 use App\Modules\Users\Application\Actions\DeactivateUserAction;
 use App\Modules\Users\Application\Actions\FindUserByIdAction;
 use App\Modules\Users\Application\Actions\GetUsersAction;
+use App\Modules\Users\Application\Actions\UpdateUserAction;
 use App\Modules\Users\Application\DTOs\CreateUserDTO;
+use App\Modules\Users\Application\DTOs\UpdateUserDTO;
 use App\Modules\Users\Application\DTOs\UserFilterDTO;
 use App\Modules\Users\Presentation\API\Requests\IndexUserRequest;
 use App\Modules\Users\Presentation\API\Requests\StoreUserRequest;
+use App\Modules\Users\Presentation\API\Requests\UpdateUserRequest;
 use App\Modules\Users\Presentation\API\Resources\UserResource;
 use App\Shared\Traits\ApiResponseTrait;
 use Illuminate\Http\JsonResponse;
@@ -25,6 +28,7 @@ class UserController extends Controller
         private readonly GetUsersAction $getUsersAction,
         private readonly FindUserByIdAction $findUserByIdAction,
         private readonly CreateUserAction $createUserAction,
+        private readonly UpdateUserAction $updateUserAction,
         private readonly DeactivateUserAction $deactivateUserAction,
         private readonly ActivateUserAction $activateUserAction,
     ) {}
@@ -68,6 +72,23 @@ class UserController extends Controller
         );
     }
 
+    public function update(int $user, UpdateUserRequest $request): JsonResponse
+    {
+        $dto = UpdateUserDTO::fromArray($request->validated());
+        $updatedUser = $this->updateUserAction->execute(
+            id: $user,
+            dto: $dto,
+            actorId: $request->user()?->id,
+            attemptedStatusChange: $request->has('is_active'),
+        );
+
+        return $this->success(
+            data: new UserResource($updatedUser),
+            message: 'تم تحديث بيانات المستخدم بنجاح.',
+            statusCode: 200
+        );
+    }
+
     public function destroy(int $user, Request $request): JsonResponse
     {
         $deactivatedUser = $this->deactivateUserAction->execute($user, $request->user()?->id);
@@ -79,9 +100,9 @@ class UserController extends Controller
         );
     }
 
-    public function activate(int $user): JsonResponse
+    public function activate(int $user, Request $request): JsonResponse
     {
-        $activatedUser = $this->activateUserAction->execute($user);
+        $activatedUser = $this->activateUserAction->execute($user, $request->user()?->id);
 
         return $this->success(
             data: new UserResource($activatedUser),
