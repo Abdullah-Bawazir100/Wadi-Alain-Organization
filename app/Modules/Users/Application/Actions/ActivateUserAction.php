@@ -5,6 +5,7 @@ namespace App\Modules\Users\Application\Actions;
 use App\Models\User;
 use App\Modules\Users\Domain\Exceptions\CannotChangeOwnStatusException;
 use App\Modules\Users\Domain\Exceptions\UserAlreadyActiveException;
+use App\Modules\Users\Domain\Exceptions\UserDepartmentInactiveException;
 use App\Modules\Users\Domain\Exceptions\UserNotFoundException;
 use App\Modules\Users\Domain\Repositories\UserRepositoryInterface;
 use App\Shared\ActivityLog\Contracts\ActivityLoggerInterface;
@@ -22,6 +23,7 @@ class ActivateUserAction
      * @throws UserNotFoundException
      * @throws CannotChangeOwnStatusException
      * @throws UserAlreadyActiveException
+     * @throws UserDepartmentInactiveException
      */
     public function execute(int $id, ?int $actorId = null): User
     {
@@ -37,6 +39,13 @@ class ActivateUserAction
 
         if ($user->is_active) {
             throw new UserAlreadyActiveException;
+        }
+
+        if ($user->department !== null && ! $user->department->is_active) {
+            throw new UserDepartmentInactiveException(
+                departmentId: $user->department->id,
+                departmentName: $user->department->name,
+            );
         }
 
         $activated = $user->withoutActivityLogging(

@@ -2,6 +2,7 @@
 
 namespace Tests\Unit\Users;
 
+use App\Models\Department;
 use App\Models\User;
 use App\Modules\Users\Application\Actions\ActivateUserAction;
 use App\Modules\Users\Application\Actions\DeactivateUserAction;
@@ -14,6 +15,7 @@ use App\Modules\Users\Domain\Exceptions\CannotChangeOwnStatusException;
 use App\Modules\Users\Domain\Exceptions\CannotDeactivateSelfException;
 use App\Modules\Users\Domain\Exceptions\UserAlreadyActiveException;
 use App\Modules\Users\Domain\Exceptions\UserAlreadyDeactivatedException;
+use App\Modules\Users\Domain\Exceptions\UserDepartmentInactiveException;
 use App\Modules\Users\Domain\Exceptions\UserNotFoundException;
 use App\Modules\Users\Domain\Repositories\UserRepositoryInterface;
 use App\Shared\ActivityLog\Contracts\ActivityLoggerInterface;
@@ -192,10 +194,35 @@ class UserActionsTest extends TestCase
         $action->execute(13);
     }
 
+    public function test_activate_user_throws_409_when_user_department_is_inactive(): void
+    {
+        $inactiveDepartment = new Department;
+        $inactiveDepartment->setRawAttributes(['id' => 9, 'name' => 'قسم المبيعات', 'is_active' => false]);
+
+        $user = new User;
+        $user->setRawAttributes(['id' => 14, 'name' => 'سالم', 'is_active' => false, 'department_id' => 9]);
+        $user->setRelation('department', $inactiveDepartment);
+
+        $repository = Mockery::mock(UserRepositoryInterface::class);
+        $repository->shouldReceive('findById')->once()->with(14)->andReturn($user);
+        $repository->shouldNotReceive('activate');
+
+        $logger = Mockery::mock(ActivityLoggerInterface::class);
+        $logger->shouldNotReceive('record');
+
+        $action = new ActivateUserAction($repository, $logger);
+
+        $this->expectException(UserDepartmentInactiveException::class);
+        $this->expectExceptionCode(409);
+
+        $action->execute(14, actorId: 1);
+    }
+
     public function test_activate_user_activates_and_records_activity(): void
     {
         $user = new User;
         $user->setRawAttributes(['id' => 14, 'name' => 'سالم', 'is_active' => false]);
+        $user->setRelation('department', null);
 
         $activated = new User;
         $activated->setRawAttributes(['id' => 14, 'name' => 'سالم', 'is_active' => true]);
