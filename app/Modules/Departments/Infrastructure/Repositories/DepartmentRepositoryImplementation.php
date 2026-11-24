@@ -8,6 +8,7 @@ use App\Modules\Departments\Application\DTOs\DepartmentStatsDTO;
 use App\Modules\Departments\Domain\Repositories\DepartmentRepositoryInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 
 class DepartmentRepositoryImplementation implements DepartmentRepositoryInterface
 {
@@ -65,12 +66,14 @@ class DepartmentRepositoryImplementation implements DepartmentRepositoryInterfac
     public function deactivate(Department $department): Department
     {
         $department->update(['is_active' => false]);
+
         return $department->refresh();
     }
 
     public function activate(Department $department): Department
     {
         $department->update(['is_active' => true]);
+
         return $department->refresh();
     }
 
@@ -89,5 +92,15 @@ class DepartmentRepositoryImplementation implements DepartmentRepositoryInterfac
             active: (int) ($stats->active ?? 0),
             inactive: (int) ($stats->inactive ?? 0),
         );
+    }
+
+    public function getUsersStats(): Collection
+    {
+        return Department::query()
+            ->select(['id', 'name', 'is_active'])
+            ->withCount('users')
+            ->orderByDesc('users_count')
+            ->orderBy('name')
+            ->get();
     }
 }

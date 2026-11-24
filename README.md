@@ -107,12 +107,13 @@ app/
 | `POST` | `/api/v1/auth/logout` | `auth:sanctum` | تسجيل الخروج (الجهاز الحالي أو `all_devices: true`) |
 | `GET` | `/api/v1/auth/me` | `auth:sanctum`, `password.changed` | جلب بيانات المستخدم المسجّل حالياً |
 
-### Departments (`9` مسارات)
+### Departments (`10` مسارات)
 | Method | Endpoint | Middleware & Cache | الوصف |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/v1/departments` | `sanctum`, `password.changed`, Cache `300s` | جلب الأقسام (فلاتر: `status`, `search`, `per_page`) |
 | `GET` | `/api/v1/departments/inactive` | `sanctum`, `password.changed`, Cache `300s` | جلب الأقسام غير النشطة فقط |
 | `GET` | `/api/v1/departments/stats` | `sanctum`, `password.changed`, Cache `300s` | إحصائيات الأقسام (الكل، النشط، غير النشط) |
+| `GET` | `/api/v1/departments/stats/users` | `sanctum`, `password.changed`, Cache `300s` | إحصائيات كل قسم (الاسم، عدد المستخدمين، الحالة) |
 | `GET` | `/api/v1/departments/{department}` | `sanctum`, `password.changed`, Cache `300s` | عرض بيانات قسم محدد |
 | `POST` | `/api/v1/departments` | `sanctum`, `password.changed` | إنشاء قسم جديد |
 | `PUT/PATCH` | `/api/v1/departments/{department}` | `sanctum`, `password.changed` | تحديث بيانات قسم |
