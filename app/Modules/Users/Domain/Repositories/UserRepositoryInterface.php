@@ -13,5 +13,11 @@ interface UserRepositoryInterface
      */
     public function create(array $data): User;
 
+    public function findById(int $id): ?User;
+
     public function paginate(UserFilterDTO $filter): LengthAwarePaginator;
+
+    public function deactivate(User $user): User;
+
+    public function activate(User $user): User;
 }
