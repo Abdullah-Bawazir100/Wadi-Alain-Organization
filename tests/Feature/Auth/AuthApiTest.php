@@ -21,12 +21,11 @@ class AuthApiTest extends TestCase
         );
         $department = Department::factory()->active()->create(['name' => 'قسم التقنية']);
 
-        // 1. Admin creates user via protected API -> gets auto user_name + temporary_password + must_change_password = true
+        // 1. Admin creates user WITHOUT email -> gets auto user_name + temporary_password + must_change_password = true
         Sanctum::actingAs($admin, ['*']);
         $createResponse = $this->postJson('/api/v1/users', [
             'name' => 'أحمد محمد',
             'phone' => '771234567',
-            'email' => 'ahmed@example.com',
             'department_id' => $department->id,
         ])->assertCreated();
 
@@ -48,6 +47,7 @@ class AuthApiTest extends TestCase
             ->assertJsonPath('data.must_change_password', true)
             ->assertJsonPath('data.user.id', $userId)
             ->assertJsonPath('data.user.user_name', '771234567')
+            ->assertJsonPath('data.user.email', null)
             ->assertJsonPath('data.user.department.name', 'قسم التقنية');
 
         $restrictedToken = $loginResponse->json('data.token');
@@ -65,28 +65,50 @@ class AuthApiTest extends TestCase
             ->assertForbidden()
             ->assertJsonPath('errors.code', 'PASSWORD_CHANGE_REQUIRED');
 
-        // 4. Cannot reuse the same temporary password as new password
+        // 4a. Email is REQUIRED on first password change when user has no email yet
+        $this->withToken($restrictedToken)
+            ->postJson('/api/v1/auth/change-password', [
+                'current_password' => $temporaryPassword,
+                'new_password' => 'StrongPass99',
+                'new_password_confirmation' => 'StrongPass99',
+            ])->assertUnprocessable()
+            ->assertJsonValidationErrors(['email']);
+
+        // 4b. Suspicious / disposable email is rejected
+        $this->withToken($restrictedToken)
+            ->postJson('/api/v1/auth/change-password', [
+                'current_password' => $temporaryPassword,
+                'new_password' => 'StrongPass99',
+                'new_password_confirmation' => 'StrongPass99',
+                'email' => 'fake@yopmail.com',
+            ])->assertUnprocessable()
+            ->assertJsonValidationErrors(['email']);
+
+        // 4c. Cannot reuse the same temporary password as new password
         $this->withToken($restrictedToken)
             ->postJson('/api/v1/auth/change-password', [
                 'current_password' => $temporaryPassword,
                 'new_password' => $temporaryPassword,
                 'new_password_confirmation' => $temporaryPassword,
+                'email' => 'Ahmed@Gmail.com',
             ])->assertUnprocessable()
             ->assertJsonPath('success', false);
 
-        // 5. Change password -> revokes restricted token & issues full-access token
+        // 5. Change password + add valid trusted email -> revokes restricted token & issues full-access token
         $changeResponse = $this->withToken($restrictedToken)
             ->postJson('/api/v1/auth/change-password', [
                 'current_password' => $temporaryPassword,
                 'new_password' => 'StrongPass99',
                 'new_password_confirmation' => 'StrongPass99',
+                'email' => '  Ahmed@Gmail.com  ',
                 'device_name' => 'postman',
             ]);
 
         $changeResponse->assertOk()
             ->assertJsonPath('success', true)
             ->assertJsonPath('data.must_change_password', false)
-            ->assertJsonPath('data.user.must_change_password', false);
+            ->assertJsonPath('data.user.must_change_password', false)
+            ->assertJsonPath('data.user.email', 'ahmed@gmail.com');
 
         $fullToken = $changeResponse->json('data.token');
         $this->assertNotSame($restrictedToken, $fullToken);
@@ -98,6 +120,7 @@ class AuthApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('success', true)
             ->assertJsonPath('data.id', $userId)
+            ->assertJsonPath('data.email', 'ahmed@gmail.com')
             ->assertJsonPath('data.must_change_password', false);
 
         // 7. Old restricted token was revoked (clear Sanctum guard cache first)
@@ -112,6 +135,7 @@ class AuthApiTest extends TestCase
         $user = User::findOrFail($userId);
         $this->assertNotNull($user->last_login_at);
         $this->assertFalse($user->must_change_password);
+        $this->assertSame('ahmed@gmail.com', $user->email);
         $this->assertTrue(Hash::check('StrongPass99', $user->password));
 
         $this->assertTrue(
@@ -189,6 +213,25 @@ class AuthApiTest extends TestCase
                 'new_password_confirmation' => 'Mismatch123',
             ])->assertUnprocessable()
             ->assertJsonValidationErrors(['new_password']);
+    }
+
+    public function test_user_who_already_has_email_can_change_password_without_resending_email(): void
+    {
+        $user = User::factory()->create([
+            'email' => 'existing@gmail.com',
+            'password' => 'OldPass123',
+            'must_change_password' => false,
+        ]);
+
+        $token = $user->createToken('web', ['*'])->plainTextToken;
+
+        $this->withToken($token)
+            ->postJson('/api/v1/auth/change-password', [
+                'current_password' => 'OldPass123',
+                'new_password' => 'NewPass456',
+                'new_password_confirmation' => 'NewPass456',
+            ])->assertOk()
+            ->assertJsonPath('data.user.email', 'existing@gmail.com');
     }
 
     public function test_login_fails_with_401_for_invalid_credentials(): void

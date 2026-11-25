@@ -25,12 +25,18 @@ class AuthRepositoryImplementation implements AuthRepositoryInterface
         return $user->refresh()->load('department');
     }
 
-    public function updatePassword(User $user, string $newPassword): User
+    public function updatePassword(User $user, string $newPassword, ?string $email = null): User
     {
-        $user->forceFill([
+        $attributes = [
             'password' => $newPassword,
             'must_change_password' => false,
-        ])->save();
+        ];
+
+        if ($email !== null) {
+            $attributes['email'] = $email;
+        }
+
+        $user->forceFill($attributes)->save();
 
         return $user->refresh()->load('department');
     }

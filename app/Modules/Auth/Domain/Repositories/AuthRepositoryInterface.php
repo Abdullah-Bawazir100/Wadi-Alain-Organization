@@ -10,7 +10,7 @@ interface AuthRepositoryInterface
 
     public function updateLastLogin(User $user): User;
 
-    public function updatePassword(User $user, string $newPassword): User;
+    public function updatePassword(User $user, string $newPassword, ?string $email = null): User;
 
     /**
      * @param  list<string>  $abilities
