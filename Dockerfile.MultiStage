@@ -1,0 +1,112 @@
+# ==================================================
+# Base Stage
+# ==================================================
+FROM php:8.4-fpm-alpine AS base
+
+ARG UID=1000
+ARG GID=1000
+ARG APP_USER=appuser
+
+WORKDIR /var/www/html
+
+# System dependencies + PHP extensions build dependencies
+RUN apk add --no-cache \
+        libzip \
+        libxml2 \
+        oniguruma \
+        freetype \
+        libjpeg-turbo \
+        libpng \
+    && apk add --no-cache --virtual .build-deps \
+        $PHPIZE_DEPS \
+        curl-dev \
+        libxml2-dev \
+        oniguruma-dev \
+        libzip-dev \
+        freetype-dev \
+        libjpeg-turbo-dev \
+        libpng-dev \
+    && docker-php-ext-configure gd --with-freetype --with-jpeg \
+    && docker-php-ext-install -j"$(nproc)" \
+        bcmath \
+        curl \
+        dom \
+        exif \
+        fileinfo \
+        gd \
+        mbstring \
+        pcntl \
+        pdo_mysql \
+        xml \
+        xmlwriter \
+        zip \
+        opcache \
+    && pecl install redis \
+    && docker-php-ext-enable redis \
+    && apk del .build-deps \
+    && addgroup -g "${GID}" "${APP_USER}" \
+    && adduser -u "${UID}" -G "${APP_USER}" -s /bin/sh -D "${APP_USER}" \
+    && sed -i "s/^user = .*/user = ${APP_USER}/" /usr/local/etc/php-fpm.d/www.conf \
+    && sed -i "s/^group = .*/group = ${APP_USER}/" /usr/local/etc/php-fpm.d/www.conf
+
+# PHP configuration
+COPY --chown=root:${APP_USER} docker/php/php.ini /usr/local/etc/php/conf.d/99-app.ini
+
+EXPOSE 9000
+
+
+# ==================================================
+# Development Stage
+# ==================================================
+FROM base AS development
+
+ARG APP_USER=appuser
+
+COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
+
+COPY --chown=root:${APP_USER} . .
+
+RUN find /var/www/html -type d -exec chmod 755 {} \; \
+    && find /var/www/html -type f -exec chmod 644 {} \; \
+    && mkdir -p storage/logs bootstrap/cache \
+    && chown -R ${APP_USER}:${APP_USER} storage bootstrap/cache \
+    && chmod -R 775 storage bootstrap/cache
+
+RUN composer install \
+    --no-interaction \
+    --prefer-dist \
+    && chown -R ${APP_USER}:${APP_USER} /var/www/html/vendor
+
+USER ${APP_USER}
+
+CMD ["php-fpm", "-F"]
+
+
+# ==================================================
+# Production Stage
+# ==================================================
+FROM base AS production
+
+ARG APP_USER=appuser
+
+COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
+
+COPY --chown=root:${APP_USER} . .
+
+RUN find /var/www/html -type d -exec chmod 755 {} \; \
+    && find /var/www/html -type f -exec chmod 644 {} \; \
+    && mkdir -p storage/logs bootstrap/cache \
+    && chown -R ${APP_USER}:${APP_USER} storage bootstrap/cache \
+    && chmod -R 775 storage bootstrap/cache
+
+RUN composer install \
+    --no-dev \
+    --no-interaction \
+    --prefer-dist \
+    --optimize-autoloader \
+    && rm -f /usr/bin/composer \
+    && chown -R ${APP_USER}:${APP_USER} /var/www/html/vendor
+
+USER ${APP_USER}
+
+CMD ["php-fpm", "-F"]
