@@ -4,6 +4,8 @@ namespace App\Providers;
 
 use App\Shared\Cache\Contracts\ResponseCacheInvalidatorInterface;
 use App\Shared\Cache\Services\SpatieResponseCacheInvalidator;
+use App\Shared\Storage\Contracts\FileStorageInterface;
+use App\Shared\Storage\Services\LaravelFileStorage;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -16,6 +18,11 @@ class AppServiceProvider extends ServiceProvider
         $this->app->bind(
             ResponseCacheInvalidatorInterface::class,
             SpatieResponseCacheInvalidator::class
+        );
+
+        $this->app->bind(
+            FileStorageInterface::class,
+            LaravelFileStorage::class
         );
     }
 
