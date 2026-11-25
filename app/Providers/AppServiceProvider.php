@@ -2,8 +2,8 @@
 
 namespace App\Providers;
 
-use App\Modules\Departments\Domain\Repositories\DepartmentRepositoryInterface;
-use App\Modules\Departments\Infrastructure\Repositories\DepartmentRepositoryImplementation;
+use App\Shared\Cache\Contracts\ResponseCacheInvalidatorInterface;
+use App\Shared\Cache\Services\SpatieResponseCacheInvalidator;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -14,8 +14,8 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->bind(
-            DepartmentRepositoryInterface::class,
-            DepartmentRepositoryImplementation::class
+            ResponseCacheInvalidatorInterface::class,
+            SpatieResponseCacheInvalidator::class
         );
     }
 

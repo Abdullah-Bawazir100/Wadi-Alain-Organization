@@ -1,8 +1,6 @@
 <?php
 
-use Illuminate\Support\Facades\Route;
-use App\Modules\Departments\Presentation\API\Controllers\DepartmentController;
-
-Route::prefix('departments')->group(function () {
-    Route::apiResource('/' , DepartmentController::class);
-});
+require app_path('Modules/Auth/Presentation/API/Routes/v1.php');
+require app_path('Modules/Departments/Presentation/API/Routes/v1.php');
+require app_path('Modules/Users/Presentation/API/Routes/v1.php');
+require app_path('Modules/ActivityLogs/Presentation/API/Routes/v1.php');

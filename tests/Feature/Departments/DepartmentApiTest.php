@@ -1,0 +1,390 @@
+<?php
+
+namespace Tests\Feature\Departments;
+
+use App\Models\Department;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Laravel\Sanctum\Sanctum;
+use Spatie\Activitylog\Models\Activity;
+use Tests\TestCase;
+
+class DepartmentApiTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private User $authUser;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->authUser = User::withoutEvents(
+            fn () => User::factory()->create(['must_change_password' => false])
+        );
+
+        Sanctum::actingAs($this->authUser, ['*']);
+    }
+
+    public function test_can_list_active_departments_with_pagination(): void
+    {
+        Department::factory()->count(3)->active()->create();
+        Department::factory()->count(2)->inactive()->create();
+
+        $response = $this->getJson('/api/v1/departments?per_page=2');
+
+        $response->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonCount(2, 'data')
+            ->assertJsonPath('meta.total', 3)
+            ->assertJsonPath('meta.per_page', 2)
+            ->assertJsonPath('meta.last_page', 2);
+
+        $this->assertTrue($response->json('data.0.is_active'));
+    }
+
+    public function test_can_filter_departments_by_status_and_search(): void
+    {
+        Department::factory()->active()->create(['name' => 'قسم التقنية', 'description' => 'تطوير الأنظمة']);
+        Department::factory()->inactive()->create(['name' => 'قسم الأرشيف القديم', 'description' => 'موقف']);
+        Department::factory()->active()->create(['name' => 'قسم الموارد البشرية', 'description' => 'شؤون الموظفين']);
+
+        $inactiveResponse = $this->getJson('/api/v1/departments?status=inactive');
+        $inactiveResponse->assertOk()
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0.name', 'قسم الأرشيف القديم')
+            ->assertJsonPath('data.0.is_active', false);
+
+        $allResponse = $this->getJson('/api/v1/departments?status=all');
+        $allResponse->assertOk()
+            ->assertJsonPath('meta.total', 3);
+
+        $searchResponse = $this->getJson('/api/v1/departments?status=all&search=التقنية');
+        $searchResponse->assertOk()
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0.name', 'قسم التقنية');
+    }
+
+    public function test_can_create_department_and_logs_activity(): void
+    {
+        $response = $this->postJson('/api/v1/departments', [
+            'name' => 'قسم المالية',
+            'description' => 'إدارة الحسابات والميزانية',
+        ]);
+
+        $response->assertCreated()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.name', 'قسم المالية')
+            ->assertJsonPath('data.description', 'إدارة الحسابات والميزانية')
+            ->assertJsonPath('data.is_active', true);
+
+        $this->assertDatabaseHas('departments', [
+            'name' => 'قسم المالية',
+            'is_active' => true,
+        ]);
+
+        $this->assertTrue(
+            Activity::query()
+                ->where('log_name', 'departments')
+                ->where('event', 'created')
+                ->exists()
+        );
+
+        // Creating a department explicitly marked inactive (is_active: false)
+        $inactiveCreate = $this->postJson('/api/v1/departments', [
+            'name' => 'قسم مؤرشف',
+            'is_active' => false,
+        ]);
+
+        $inactiveCreate->assertCreated()
+            ->assertJsonPath('data.is_active', false);
+
+        $this->assertDatabaseHas('departments', [
+            'name' => 'قسم مؤرشف',
+            'is_active' => false,
+        ]);
+    }
+
+    public function test_cannot_create_department_with_duplicate_name(): void
+    {
+        Department::factory()->create(['name' => 'قسم الهندسة']);
+
+        $response = $this->postJson('/api/v1/departments', [
+            'name' => 'قسم الهندسة',
+        ]);
+
+        $response->assertUnprocessable()
+            ->assertJsonValidationErrors(['name']);
+    }
+
+    public function test_can_show_department_and_returns_404_when_not_found_or_non_numeric(): void
+    {
+        $department = Department::factory()->create(['name' => 'قسم المشاريع']);
+
+        $this->getJson("/api/v1/departments/{$department->id}")
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.id', $department->id)
+            ->assertJsonPath('data.name', 'قسم المشاريع')
+            ->assertJsonPath('data.is_active', true);
+
+        $this->getJson('/api/v1/departments/999999')
+            ->assertNotFound()
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('message', 'القسم غير موجود.');
+
+        $this->getJson('/api/v1/departments/invalid-id')
+            ->assertNotFound();
+    }
+
+    public function test_can_update_department_keeping_same_name_and_clearing_description(): void
+    {
+        $department = Department::factory()->create([
+            'name' => 'قسم الجودة',
+            'description' => 'وصف أولي',
+            'is_active' => true,
+        ]);
+
+        $response = $this->putJson("/api/v1/departments/{$department->id}", [
+            'name' => 'قسم الجودة',
+            'description' => null,
+        ]);
+
+        $response->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.name', 'قسم الجودة')
+            ->assertJsonPath('data.description', null);
+
+        $this->assertDatabaseHas('departments', [
+            'id' => $department->id,
+            'name' => 'قسم الجودة',
+            'description' => null,
+        ]);
+    }
+
+    public function test_cannot_update_department_to_another_departments_name(): void
+    {
+        Department::factory()->create(['name' => 'القسم الأول']);
+        $second = Department::factory()->create(['name' => 'القسم الثاني']);
+
+        $this->putJson("/api/v1/departments/{$second->id}", [
+            'name' => 'القسم الأول',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors(['name']);
+    }
+
+    public function test_can_deactivate_and_reactivate_department_with_conflict_guards(): void
+    {
+        $department = Department::factory()->active()->create();
+
+        // Deactivate via DELETE
+        $this->deleteJson("/api/v1/departments/{$department->id}")
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.is_active', false);
+
+        // Deactivating again returns 409 Conflict
+        $this->patchJson("/api/v1/departments/{$department->id}/deactivate")
+            ->assertConflict()
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('message', 'القسم موقف بالفعل.');
+
+        // Activate via PATCH
+        $this->patchJson("/api/v1/departments/{$department->id}/activate")
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.is_active', true);
+
+        // Activating again returns 409 Conflict
+        $this->patchJson("/api/v1/departments/{$department->id}/activate")
+            ->assertConflict()
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('message', 'القسم نشط بالفعل.');
+    }
+
+    public function test_can_list_inactive_departments_via_dedicated_route(): void
+    {
+        Department::factory()->count(2)->active()->create();
+        Department::factory()->inactive()->create(['name' => 'قسم موقوف 1']);
+        Department::factory()->inactive()->create(['name' => 'قسم موقوف 2']);
+
+        $response = $this->getJson('/api/v1/departments/inactive?per_page=10');
+
+        $response->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('meta.total', 2)
+            ->assertJsonPath('data.0.is_active', false)
+            ->assertJsonPath('data.1.is_active', false);
+
+        $this->getJson('/api/v1/departments/inactive?search=موقوف 1')
+            ->assertOk()
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0.name', 'قسم موقوف 1');
+    }
+
+    public function test_can_fetch_department_stats(): void
+    {
+        Department::factory()->count(4)->active()->create();
+        Department::factory()->count(2)->inactive()->create();
+
+        $this->getJson('/api/v1/departments/stats')
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data', [
+                'departments_count' => 6,
+                'active_departments_count' => 4,
+                'inactive_departments_count' => 2,
+            ]);
+    }
+
+    public function test_department_validation_and_not_found_edge_cases(): void
+    {
+        // Missing name -> 422
+        $this->postJson('/api/v1/departments', [])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['name']);
+
+        // Invalid filter params -> 422
+        $this->getJson('/api/v1/departments?status=unknown&per_page=500')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['status', 'per_page']);
+
+        // Update / deactivate / activate non-existent -> 404
+        $this->putJson('/api/v1/departments/999999', ['name' => 'غير موجود'])
+            ->assertNotFound()
+            ->assertJsonPath('success', false);
+
+        $this->patchJson('/api/v1/departments/999999/deactivate')
+            ->assertNotFound()
+            ->assertJsonPath('success', false);
+
+        $this->patchJson('/api/v1/departments/999999/activate')
+            ->assertNotFound()
+            ->assertJsonPath('success', false);
+
+        // Stats on empty table -> zeros
+        $this->getJson('/api/v1/departments/stats')
+            ->assertOk()
+            ->assertJsonPath('data', [
+                'departments_count' => 0,
+                'active_departments_count' => 0,
+                'inactive_departments_count' => 0,
+            ]);
+    }
+
+    public function test_department_routes_require_authentication_and_changed_password(): void
+    {
+        // Unauthenticated -> 401
+        auth()->forgetGuards();
+        $this->getJson('/api/v1/departments')
+            ->assertUnauthorized()
+            ->assertJsonPath('message', 'غير مصرح بالدخول. يرجى تسجيل الدخول أولاً.');
+
+        // User with default password not changed yet -> 403
+        $pendingUser = User::withoutEvents(
+            fn () => User::factory()->create(['must_change_password' => true])
+        );
+        Sanctum::actingAs($pendingUser, ['auth:change-password']);
+
+        $this->getJson('/api/v1/departments')
+            ->assertForbidden()
+            ->assertJsonPath('errors.code', 'PASSWORD_CHANGE_REQUIRED');
+
+        // Authenticated user records causer_id in activity_log
+        Sanctum::actingAs($this->authUser, ['*']);
+        $this->postJson('/api/v1/departments', ['name' => 'قسم الأمن السيبراني'])
+            ->assertCreated();
+
+        $this->assertTrue(
+            Activity::query()
+                ->where('log_name', 'departments')
+                ->where('event', 'created')
+                ->where('causer_id', $this->authUser->id)
+                ->exists()
+        );
+    }
+
+    public function test_can_fetch_departments_users_stats_sorted_by_users_count(): void
+    {
+        $tech = Department::factory()->active()->create(['name' => 'قسم التقنية']);
+        $hr = Department::factory()->inactive()->create(['name' => 'قسم الموارد البشرية']);
+        $empty = Department::factory()->active()->create(['name' => 'قسم التخطيط']);
+
+        User::withoutEvents(function () use ($tech, $hr): void {
+            User::factory()->count(3)->forDepartment($tech)->create();
+            User::factory()->count(1)->forDepartment($hr)->create();
+        });
+
+        $response = $this->getJson('/api/v1/departments/stats/users');
+
+        $response->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('message', 'تم جلب إحصائيات المستخدمين في الأقسام بنجاح.')
+            ->assertJsonCount(3, 'data')
+            ->assertJsonPath('data.0', [
+                'id' => $tech->id,
+                'name' => 'قسم التقنية',
+                'users_count' => 3,
+                'is_active' => true,
+            ])
+            ->assertJsonPath('data.1', [
+                'id' => $hr->id,
+                'name' => 'قسم الموارد البشرية',
+                'users_count' => 1,
+                'is_active' => false,
+            ])
+            ->assertJsonPath('data.2', [
+                'id' => $empty->id,
+                'name' => 'قسم التخطيط',
+                'users_count' => 0,
+                'is_active' => true,
+            ]);
+    }
+
+    public function test_deactivating_department_with_active_users_warns_first_then_deactivates_all_on_confirm(): void
+    {
+        $department = Department::factory()->active()->create(['name' => 'قسم المبيعات']);
+        $employeeOne = User::factory()->active()->forDepartment($department)->create(['must_change_password' => false]);
+        $employeeTwo = User::factory()->active()->forDepartment($department)->create(['must_change_password' => false]);
+        $employeeToken = $employeeOne->createToken('mobile', ['*'])->plainTextToken;
+
+        // 1. First attempt without confirm=true -> 409 warning, nothing deactivated
+        $this->deleteJson("/api/v1/departments/{$department->id}")
+            ->assertConflict()
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('errors.code', 'DEPARTMENT_HAS_ACTIVE_USERS')
+            ->assertJsonPath('errors.requires_confirmation', true)
+            ->assertJsonPath('errors.active_users_count', 2);
+
+        $this->assertTrue($department->fresh()->is_active);
+        $this->assertTrue($employeeOne->fresh()->is_active);
+        $this->assertTrue($employeeTwo->fresh()->is_active);
+
+        // 2. Second attempt with confirm=true -> deactivates department + all active users + revokes their tokens
+        $this->deleteJson("/api/v1/departments/{$department->id}?confirm=true")
+            ->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('message', 'تم إيقاف القسم وإيقاف 2 موظف تابع له بنجاح.')
+            ->assertJsonPath('data.is_active', false);
+
+        $this->assertFalse($department->fresh()->is_active);
+        $this->assertFalse($employeeOne->fresh()->is_active);
+        $this->assertFalse($employeeTwo->fresh()->is_active);
+        $this->assertSame(0, $employeeOne->tokens()->count());
+
+        // Employee's token is immediately rejected
+        auth()->forgetGuards();
+        $this->withToken($employeeToken)
+            ->getJson('/api/v1/auth/me')
+            ->assertUnauthorized();
+
+        // 3. Admin belonging to a department cannot deactivate their own department
+        $ownDepartment = Department::factory()->active()->create(['name' => 'قسم الإدارة']);
+        $this->authUser->update(['department_id' => $ownDepartment->id]);
+        Sanctum::actingAs($this->authUser->fresh(), ['*']);
+
+        $this->deleteJson("/api/v1/departments/{$ownDepartment->id}?confirm=true")
+            ->assertConflict()
+            ->assertJsonPath('message', 'لا يمكنك إيقاف قسم تنتمي إليه لأن ذلك سيؤدي لإيقاف حسابك الشخصي.');
+    }
+}

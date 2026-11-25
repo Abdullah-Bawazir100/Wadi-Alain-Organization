@@ -1,0 +1,59 @@
+<?php
+
+namespace App\Modules\Auth\Infrastructure\Repositories;
+
+use App\Models\User;
+use App\Modules\Auth\Domain\Repositories\AuthRepositoryInterface;
+use Laravel\Sanctum\PersonalAccessToken;
+
+class AuthRepositoryImplementation implements AuthRepositoryInterface
+{
+    public function findByIdentifier(string $identifier): ?User
+    {
+        return User::query()
+            ->with('department')
+            ->where('user_name', $identifier)
+            ->orWhere('phone', $identifier)
+            ->orWhere('email', $identifier)
+            ->first();
+    }
+
+    public function updateLastLogin(User $user): User
+    {
+        $user->forceFill(['last_login_at' => now()])->save();
+
+        return $user->refresh()->load('department');
+    }
+
+    public function updatePassword(User $user, string $newPassword): User
+    {
+        $user->forceFill([
+            'password' => $newPassword,
+            'must_change_password' => false,
+        ])->save();
+
+        return $user->refresh()->load('department');
+    }
+
+    /**
+     * @param  list<string>  $abilities
+     */
+    public function createAccessToken(User $user, string $deviceName, array $abilities = ['*']): string
+    {
+        return $user->createToken($deviceName, $abilities)->plainTextToken;
+    }
+
+    public function revokeCurrentToken(User $user): void
+    {
+        $token = $user->currentAccessToken();
+
+        if ($token instanceof PersonalAccessToken) {
+            $token->delete();
+        }
+    }
+
+    public function revokeAllTokens(User $user): void
+    {
+        $user->tokens()->delete();
+    }
+}

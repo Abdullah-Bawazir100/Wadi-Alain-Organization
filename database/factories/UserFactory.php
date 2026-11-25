@@ -2,6 +2,7 @@
 
 namespace Database\Factories;
 
+use App\Models\Department;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Facades\Hash;
@@ -25,12 +26,39 @@ class UserFactory extends Factory
     public function definition(): array
     {
         return [
+            'department_id' => null,
             'name' => fake()->name(),
+            'phone' => fake()->unique()->numerify('77#######'),
+            'user_name' => fake()->unique()->userName(),
+            'is_active' => true,
+            'must_change_password' => true,
             'email' => fake()->unique()->safeEmail(),
             'email_verified_at' => now(),
+            'last_login_at' => null,
             'password' => static::$password ??= Hash::make('password'),
             'remember_token' => Str::random(10),
         ];
+    }
+
+    public function active(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'is_active' => true,
+        ]);
+    }
+
+    public function inactive(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'is_active' => false,
+        ]);
+    }
+
+    public function forDepartment(Department $department): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'department_id' => $department->id,
+        ]);
     }
 
     /**

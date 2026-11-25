@@ -1,8 +1,7 @@
 <?php
 
-use Spatie\ResponseCache\CacheProfiles\CacheAllSuccessfulGetRequests;
+use App\Shared\Cache\ApiCacheProfile;
 use Spatie\ResponseCache\Hasher\DefaultHasher;
-use Spatie\ResponseCache\Replacers\CsrfTokenReplacer;
 use Spatie\ResponseCache\Serializers\JsonSerializer;
 
 return [
@@ -17,7 +16,7 @@ return [
          * to store requests. This can be the name of any store
          * that is configured in your app's cache.php config
          */
-        'store' => env('RESPONSE_CACHE_DRIVER', 'file'),
+        'store' => env('RESPONSE_CACHE_STORE', 'responsecache'),
 
         /*
          * The default number of seconds responses will be cached
@@ -101,7 +100,7 @@ return [
      * By default all successful GET-requests will be cached.
      * You can provide your own by using the CacheProfile.
      */
-    'cache_profile' => CacheAllSuccessfulGetRequests::class,
+    'cache_profile' => ApiCacheProfile::class,
 
     /*
      * This class is responsible for generating a hash for
@@ -119,7 +118,5 @@ return [
      * dynamic content from the response. Each replacer
      * must always implement the Replacer interface.
      */
-    'replacers' => [
-        CsrfTokenReplacer::class,
-    ],
+    'replacers' => [],
 ];
