@@ -42,7 +42,7 @@ class AuthApiTest extends TestCase
 
         $loginResponse->assertOk()
             ->assertJsonPath('success', true)
-            ->assertJsonPath('message', 'يجب تغيير كلمة المرور الافتراضية قبل الدخول إلى النظام.')
+            ->assertJsonPath('message', 'يجب تغيير كلمة المرور الافتراضية وتحديث البريد الإلكتروني قبل الدخول إلى النظام.')
             ->assertJsonPath('data.token_type', 'Bearer')
             ->assertJsonPath('data.must_change_password', true)
             ->assertJsonPath('data.user.id', $userId)

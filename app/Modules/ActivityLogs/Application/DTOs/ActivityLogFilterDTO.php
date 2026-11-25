@@ -2,9 +2,18 @@
 
 namespace App\Modules\ActivityLogs\Application\DTOs;
 
+use App\Shared\ActivityLog\Enums\ActivityEvent;
+
 final readonly class ActivityLogFilterDTO
 {
+    public const PERIOD_ALL = 'all';
+
+    public const PERIOD_WEEK = 'week';
+
+    public const PERIOD_MONTH = 'month';
+
     public function __construct(
+        public string $period = self::PERIOD_ALL,
         public ?string $logName = null,
         public ?string $event = null,
         public ?int $subjectId = null,
@@ -25,8 +34,9 @@ final readonly class ActivityLogFilterDTO
             : null;
 
         return new self(
+            period: $normalizeString($data['period'] ?? null) ?? self::PERIOD_ALL,
             logName: $normalizeString($data['module'] ?? $data['log_name'] ?? null),
-            event: $normalizeString($data['event'] ?? null),
+            event: ActivityEvent::normalize($normalizeString($data['event'] ?? null)),
             subjectId: isset($data['subject_id']) ? (int) $data['subject_id'] : null,
             causerId: isset($data['causer_id']) ? (int) $data['causer_id'] : null,
             fromDate: $normalizeString($data['from_date'] ?? null),

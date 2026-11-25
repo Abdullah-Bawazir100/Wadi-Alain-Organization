@@ -11,6 +11,7 @@ use App\Modules\ActivityLogs\Application\DTOs\ActivityLogFilterDTO;
 use App\Modules\ActivityLogs\Presentation\API\Requests\IndexActivityLogRequest;
 use App\Modules\ActivityLogs\Presentation\API\Requests\SubjectActivityLogRequest;
 use App\Modules\ActivityLogs\Presentation\API\Resources\ActivityLogResource;
+use App\Shared\ActivityLog\Enums\ActivityEvent;
 use App\Shared\Traits\ApiResponseTrait;
 use Illuminate\Http\JsonResponse;
 
@@ -34,7 +35,10 @@ class ActivityLogController extends Controller
             paginator: $logs,
             resourceClass: ActivityLogResource::class,
             message: 'تم جلب سجلات النشاط بنجاح.',
-            statusCode: 200
+            statusCode: 200,
+            extraMeta: [
+                'events' => ActivityEvent::options(),
+            ]
         );
     }
 

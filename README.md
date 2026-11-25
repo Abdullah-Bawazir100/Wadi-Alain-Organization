@@ -137,7 +137,7 @@ app/
 ### Activity Logs (`6` مسارات)
 | Method | Endpoint | Middleware & Cache | الوصف |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/activity-logs` | `sanctum`, `password.changed`, Cache `30s` | عرض السجلات مع فلترة شاملة + `time_ago` |
+| `GET` | `/api/v1/activity-logs` | `sanctum`, `password.changed`, Cache `30s` | عرض السجلات مع فلترة زمنية (`period=all\|week\|month`) ونوع العملية (`event` حدث واحد بالعربية أو الإنجليزية أو `all`) والبحث باسم المستخدم أو العملية + إرجاع قائمة الأحداث في `meta.events` |
 | `GET` | `/api/v1/activity-logs/{activityLog}` | `sanctum`, `password.changed`, Cache `600s` | عرض تفاصيل سجل نشاط واحد |
 | `GET` | `/api/v1/activity-logs/subject/{module}/{subjectId}` | `sanctum`, `password.changed`, Cache `30s` | السجل التاريخي الكامل لعنصر محدد |
 | `GET` | `/api/v1/activity-logs/stats` | `sanctum`, `password.changed`, Cache `120s` | إحصائيات عامة أو لموديول محدد (`?module=...`) |
