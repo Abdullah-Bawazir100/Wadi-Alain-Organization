@@ -121,18 +121,25 @@ app/
 | `PATCH` | `/api/v1/departments/{department}/deactivate` | `sanctum`, `password.changed` | إيقاف القسم بشكل صريح |
 | `PATCH` | `/api/v1/departments/{department}/activate` | `sanctum`, `password.changed` | إعادة تفعيل القسم |
 
-### Users (`9` مسارات)
+### Users (`16` مساراً)
 | Method | Endpoint | Middleware & Cache | الوصف |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/api/v1/users` | `sanctum`, `password.changed`, Cache `120s` | جلب جميع المستخدمين (`status`, `department_id`, `search`, `per_page`) |
 | `GET` | `/api/v1/users/active` | `sanctum`, `password.changed`, Cache `120s` | جلب المستخدمين النشطين فقط (`department_id`, `search`, `per_page`) |
 | `GET` | `/api/v1/users/inactive` | `sanctum`, `password.changed`, Cache `120s` | جلب المستخدمين الموقفين فقط (`department_id`, `search`, `per_page`) |
 | `GET` | `/api/v1/users/stats` | `sanctum`, `password.changed`, Cache `120s` | إحصائيات المستخدمين (الكل، النشطين، الموقفين) |
+| `GET` | `/api/v1/users/attachments` | `sanctum`, `password.changed`, Cache `120s` | عرض مرفقات جميع المستخدمين (`user_id`, `search`, `per_page`) |
 | `GET` | `/api/v1/users/{user}` | `sanctum`, `password.changed`, Cache `120s` | عرض بيانات مستخدم محدد مع قسمه |
 | `POST` | `/api/v1/users` | `sanctum`, `password.changed` | إنشاء مستخدم (`user_name` من `phone` + كلمة مرور مؤقتة) |
 | `PUT/PATCH` | `/api/v1/users/{user}` | `sanctum`, `password.changed` | تحديث بيانات مستخدم (مع تحديث `user_name` تلقائياً عند تغيير `phone`) |
 | `PATCH` | `/api/v1/users/{user}/deactivate` | `sanctum`, `password.changed` | إيقاف مستخدم وإلغاء جميع توكناته |
 | `PATCH` | `/api/v1/users/{user}/activate` | `sanctum`, `password.changed` | إعادة تفعيل مستخدم |
+| `GET` | `/api/v1/users/{user}/attachments` | `sanctum`, `password.changed`, Cache `120s` | عرض مرفقات المستخدم مع بحث اختياري (`search`, `per_page`) |
+| `POST` | `/api/v1/users/{user}/attachments` | `sanctum`, `password.changed` | رفع مرفق جديد (ملف أو صورة) للمستخدم |
+| `GET` | `/api/v1/users/{user}/attachments/{attachment}` | `sanctum`, `password.changed`, Cache `120s` | عرض تفاصيل مرفق واحد |
+| `GET` | `/api/v1/users/{user}/attachments/{attachment}/file` | `signed:download` | رابط موقّع دائم يعمل مباشرة في المتصفح للعرض (`inline`) أو التحميل (`&download=1`) |
+| `PUT/PATCH` | `/api/v1/users/{user}/attachments/{attachment}` | `sanctum`, `password.changed` | تحديث اسم المرفق و/أو استبدال الملف |
+| `DELETE` | `/api/v1/users/{user}/attachments/{attachment}` | `sanctum`, `password.changed` | حذف المرفق والملف من وحدة التخزين |
 
 ### Activity Logs (`6` مسارات)
 | Method | Endpoint | Middleware & Cache | الوصف |
@@ -222,6 +229,9 @@ AUTH_LOGIN_LOCKOUT_MINUTES=15
 # إعدادات كاش الاستجابات
 RESPONSE_CACHE_ENABLED=true
 RESPONSE_CACHE_DRIVER=file
+
+# وحدة تخزين المرفقات (local حالياً، ويمكن تبديلها إلى s3 مستقبلاً بدون تعديل الكود)
+ATTACHMENTS_DISK=local
 ```
 
 ---

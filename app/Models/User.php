@@ -6,6 +6,7 @@ use App\Shared\ActivityLog\Traits\HasActivityLog;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Laravel\Sanctum\HasApiTokens;
@@ -69,6 +70,14 @@ class User extends Authenticatable
     public function department(): BelongsTo
     {
         return $this->belongsTo(Department::class);
+    }
+
+    /**
+     * @return HasMany<UserAttachment, $this>
+     */
+    public function attachments(): HasMany
+    {
+        return $this->hasMany(UserAttachment::class);
     }
 
     protected function activityLogName(): string
