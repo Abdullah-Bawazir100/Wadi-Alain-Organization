@@ -2,6 +2,7 @@
 
 namespace App\Modules\ActivityLogs\Infrastructure\Repositories;
 
+use App\Models\User;
 use App\Modules\ActivityLogs\Application\DTOs\ActivityLogFilterDTO;
 use App\Modules\ActivityLogs\Application\DTOs\ActivityLogStatsDTO;
 use App\Modules\ActivityLogs\Application\DTOs\ActivityLogWeekDTO;
@@ -9,6 +10,7 @@ use App\Modules\ActivityLogs\Application\DTOs\DailyActivityStatsItemDTO;
 use App\Modules\ActivityLogs\Application\DTOs\WeeklyActivityStatsFilterDTO;
 use App\Modules\ActivityLogs\Application\DTOs\WeeklyActivityStatsItemDTO;
 use App\Modules\ActivityLogs\Domain\Repositories\ActivityLogRepositoryInterface;
+use App\Shared\ActivityLog\Enums\ActivityEvent;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
@@ -43,6 +45,14 @@ class ActivityLogRepositoryImplementation implements ActivityLogRepositoryInterf
     public function paginate(ActivityLogFilterDTO $filter): LengthAwarePaginator
     {
         return $this->applyFilter(Activity::query()->with(['causer', 'subject']), $filter)
+            ->when(
+                $filter->period === ActivityLogFilterDTO::PERIOD_WEEK,
+                fn (Builder $query) => $query->where('created_at', '>=', Carbon::now()->subWeek())
+            )
+            ->when(
+                $filter->period === ActivityLogFilterDTO::PERIOD_MONTH,
+                fn (Builder $query) => $query->where('created_at', '>=', Carbon::now()->subMonth())
+            )
             ->when(
                 $filter->fromDate !== null,
                 fn (Builder $query) => $query->whereDate('created_at', '>=', $filter->fromDate)
@@ -228,7 +238,27 @@ class ActivityLogRepositoryImplementation implements ActivityLogRepositoryInterf
             )
             ->when(
                 $filter->search !== null,
-                fn (Builder $q) => $q->where('description', 'like', '%'.$filter->search.'%')
+                function (Builder $q) use ($filter): void {
+                    $searchTerm = $filter->search;
+                    $like = '%'.$searchTerm.'%';
+                    $matchedEvents = ActivityEvent::matchingValuesForSearch($searchTerm);
+
+                    $q->where(function (Builder $subQuery) use ($like, $matchedEvents): void {
+                        $subQuery->where('description', 'like', $like)
+                            ->orWhere('event', 'like', $like)
+                            ->orWhereHasMorph(
+                                'causer',
+                                [User::class],
+                                fn (Builder $causerQuery) => $causerQuery
+                                    ->where('name', 'like', $like)
+                                    ->orWhere('user_name', 'like', $like)
+                            );
+
+                        if ($matchedEvents !== []) {
+                            $subQuery->orWhereIn('event', $matchedEvents);
+                        }
+                    });
+                }
             );
     }
 }

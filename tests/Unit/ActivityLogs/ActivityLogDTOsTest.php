@@ -42,19 +42,29 @@ class ActivityLogDTOsTest extends TestCase
 
     public function test_activity_log_filter_dto_normalizes_and_clamps_values(): void
     {
+        $defaultFilter = ActivityLogFilterDTO::fromArray([]);
+        $this->assertSame(ActivityLogFilterDTO::PERIOD_ALL, $defaultFilter->period);
+
         $filter = ActivityLogFilterDTO::fromArray([
+            'period' => 'month',
             'module' => ' departments ',
-            'event' => ' created ',
+            'event' => ' إنشاء ',
             'subject_id' => '5',
             'search' => '   ',
             'per_page' => 250,
         ]);
 
+        $this->assertSame('month', $filter->period);
         $this->assertSame('departments', $filter->logName);
         $this->assertSame('created', $filter->event);
         $this->assertSame(5, $filter->subjectId);
         $this->assertNull($filter->search);
         $this->assertSame(100, $filter->perPage);
+
+        $allEventsFilter = ActivityLogFilterDTO::fromArray([
+            'event' => 'all',
+        ]);
+        $this->assertNull($allEventsFilter->event);
     }
 
     public function test_weekly_activity_stats_filter_dto_parses_date_and_module(): void
@@ -110,11 +120,22 @@ class ActivityLogDTOsTest extends TestCase
 
     public function test_activity_event_enum_returns_arabic_labels(): void
     {
-        $this->assertSame('إنشاء', ActivityEvent::CREATED->label());
-        $this->assertSame('تحديث', ActivityEvent::UPDATED->label());
-        $this->assertSame('إيقاف', ActivityEvent::DEACTIVATED->label());
-        $this->assertSame('تفعيل', ActivityEvent::ACTIVATED->label());
-        $this->assertSame('تسجيل دخول', ActivityEvent::labelFor('logged_in'));
+        $options = ActivityEvent::options();
+        $this->assertCount(count(ActivityEvent::cases()), $options);
+
+        foreach (ActivityEvent::cases() as $index => $case) {
+            $this->assertSame($case, ActivityEvent::resolve($case->value));
+            $this->assertSame($case, ActivityEvent::resolve($case->label()));
+            $this->assertSame($case->value, ActivityEvent::normalize($case->label()));
+            $this->assertSame([
+                'value' => $case->value,
+                'label' => $case->label(),
+            ], $options[$index]);
+        }
+
+        $this->assertNull(ActivityEvent::resolve('unknown_event'));
+        $this->assertNull(ActivityEvent::normalize('all'));
+        $this->assertNull(ActivityEvent::normalize('الكل'));
         $this->assertSame('custom_event', ActivityEvent::labelFor('custom_event'));
         $this->assertNull(ActivityEvent::labelFor(null));
     }
