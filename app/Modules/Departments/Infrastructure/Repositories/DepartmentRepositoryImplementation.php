@@ -147,4 +147,15 @@ class DepartmentRepositoryImplementation implements DepartmentRepositoryInterfac
             ->orderBy('name')
             ->get();
     }
+
+    public function getAllWithUsers(): Collection
+    {
+        return Department::query()
+            ->with([
+                'users' => fn ($query) => $query->latest('id'),
+            ])
+            ->withCount('users')
+            ->latest('id')
+            ->get();
+    }
 }

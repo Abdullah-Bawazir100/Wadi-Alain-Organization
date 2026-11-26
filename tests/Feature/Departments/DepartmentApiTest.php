@@ -387,4 +387,56 @@ class DepartmentApiTest extends TestCase
             ->assertConflict()
             ->assertJsonPath('message', 'لا يمكنك إيقاف قسم تنتمي إليه لأن ذلك سيؤدي لإيقاف حسابك الشخصي.');
     }
+
+    public function test_can_fetch_all_departments_with_their_associated_users(): void
+    {
+        $tech = Department::factory()->active()->create([
+            'name' => 'قسم التقنية',
+            'description' => 'تطوير الأنظمة',
+        ]);
+        $hr = Department::factory()->inactive()->create([
+            'name' => 'قسم الموارد البشرية',
+            'description' => 'شؤون الموظفين',
+        ]);
+        $empty = Department::factory()->active()->create([
+            'name' => 'قسم التخطيط',
+        ]);
+
+        [$techUserOne, $techUserTwo, $hrUser] = User::withoutEvents(function () use ($tech, $hr): array {
+            $u1 = User::factory()->active()->forDepartment($tech)->create(['name' => 'أحمد التقني']);
+            $u2 = User::factory()->inactive()->forDepartment($tech)->create(['name' => 'سالم المبرمج']);
+            $u3 = User::factory()->active()->forDepartment($hr)->create(['name' => 'خالد الموارد']);
+            User::factory()->active()->create(['name' => 'مستخدم بدون قسم', 'department_id' => null]);
+
+            return [$u1, $u2, $u3];
+        });
+
+        $response = $this->getJson('/api/v1/departments/with-users');
+
+        $response->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('message', 'تم جلب الأقسام مع المستخدمين المرتبطين بها بنجاح.')
+            ->assertJsonCount(3, 'data');
+
+        $departmentsById = collect($response->json('data'))->keyBy('id');
+
+        $this->assertSame('قسم التقنية', $departmentsById[$tech->id]['name']);
+        $this->assertTrue($departmentsById[$tech->id]['is_active']);
+        $this->assertSame(2, $departmentsById[$tech->id]['users_count']);
+        $this->assertSame(
+            [$techUserTwo->id, $techUserOne->id],
+            collect($departmentsById[$tech->id]['users'])->pluck('id')->all()
+        );
+        $this->assertSame('سالم المبرمج', $departmentsById[$tech->id]['users'][0]['name']);
+        $this->assertArrayNotHasKey('department', $departmentsById[$tech->id]['users'][0]);
+
+        $this->assertSame('قسم الموارد البشرية', $departmentsById[$hr->id]['name']);
+        $this->assertFalse($departmentsById[$hr->id]['is_active']);
+        $this->assertSame(1, $departmentsById[$hr->id]['users_count']);
+        $this->assertSame([$hrUser->id], collect($departmentsById[$hr->id]['users'])->pluck('id')->all());
+
+        $this->assertSame('قسم التخطيط', $departmentsById[$empty->id]['name']);
+        $this->assertSame(0, $departmentsById[$empty->id]['users_count']);
+        $this->assertSame([], $departmentsById[$empty->id]['users']);
+    }
 }
