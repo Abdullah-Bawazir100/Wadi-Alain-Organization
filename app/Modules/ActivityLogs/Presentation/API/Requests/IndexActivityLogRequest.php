@@ -20,7 +20,7 @@ class IndexActivityLogRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'period' => ['sometimes', 'string', 'in:all,week,month'],
+            'period' => ['sometimes', 'string', 'in:all,today,week,month'],
             'module' => ['sometimes', 'nullable', 'string', 'max:100'],
             'log_name' => ['sometimes', 'nullable', 'string', 'max:100'],
             'event' => [
@@ -59,7 +59,7 @@ class IndexActivityLogRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'period.in' => 'نوع الفلترة الزمنية يجب أن يكون all أو week أو month.',
+            'period.in' => 'نوع الفلترة الزمنية يجب أن يكون all أو today أو week أو month.',
             'from_date.date' => 'تاريخ البداية يجب أن يكون تاريخا صحيحا.',
             'to_date.date' => 'تاريخ النهاية يجب أن يكون تاريخا صحيحا.',
             'to_date.after_or_equal' => 'تاريخ النهاية يجب أن يكون مساويا أو بعد تاريخ البداية.',

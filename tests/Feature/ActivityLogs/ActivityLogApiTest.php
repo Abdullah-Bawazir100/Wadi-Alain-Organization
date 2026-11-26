@@ -80,10 +80,14 @@ class ActivityLogApiTest extends TestCase
         $this->assertNotEmpty($archiveLogs->json('data.0.time_ago'));
         $this->assertIsString($archiveLogs->json('data.0.time_ago'));
 
-        $searchLogs = $this->getJson('/api/v1/activity-logs?search=المحاسبة');
-        $searchLogs->assertOk()
-            ->assertJsonPath('meta.total', 1)
-            ->assertJsonPath('data.0.module', 'departments');
+        // Search must NOT match event or description on GET /api/v1/activity-logs
+        $this->getJson('/api/v1/activity-logs?search='.urlencode('أرشفة'))
+            ->assertOk()
+            ->assertJsonPath('meta.total', 0);
+
+        $this->getJson('/api/v1/activity-logs?search='.urlencode('المحاسبة'))
+            ->assertOk()
+            ->assertJsonPath('meta.total', 0);
     }
 
     public function test_can_show_single_activity_log_and_returns_404_when_missing(): void
@@ -401,22 +405,64 @@ class ActivityLogApiTest extends TestCase
             ->assertJsonPath('meta.total', 1)
             ->assertJsonPath('data.0.event', 'إيقاف');
 
-        // Search by user (causer) name
-        $this->getJson('/api/v1/activity-logs?search=سالم المشرف')
+        // Search by user (causer) name only
+        $this->getJson('/api/v1/activity-logs?search='.urlencode('سالم المشرف'))
             ->assertOk()
             ->assertJsonPath('meta.total', 1)
             ->assertJsonPath('data.0.causer.name', 'سالم المشرف');
 
-        // Search by Arabic operation name
-        $this->getJson('/api/v1/activity-logs?search=إيقاف')
+        // Search by user_name, description, or event must NOT match on GET /api/v1/activity-logs
+        $this->getJson('/api/v1/activity-logs?search=salem_admin')
             ->assertOk()
-            ->assertJsonPath('meta.total', 1)
-            ->assertJsonPath('data.0.event', 'إيقاف');
+            ->assertJsonPath('meta.total', 0);
+
+        $this->getJson('/api/v1/activity-logs?search='.urlencode('عملية قبل 15 يوما'))
+            ->assertOk()
+            ->assertJsonPath('meta.total', 0);
+
+        $this->getJson('/api/v1/activity-logs?search='.urlencode('إنشاء'))
+            ->assertOk()
+            ->assertJsonPath('meta.total', 0);
+
+        $this->getJson('/api/v1/activity-logs?search='.urlencode('تحديث'))
+            ->assertOk()
+            ->assertJsonPath('meta.total', 0);
+
+        $this->getJson('/api/v1/activity-logs?search=created')
+            ->assertOk()
+            ->assertJsonPath('meta.total', 0);
 
         // Invalid period -> 422
         $this->getJson('/api/v1/activity-logs?period=day')
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['period']);
+    }
+
+    public function test_can_filter_activity_logs_by_period_today(): void
+    {
+        $today = now();
+        $yesterday = now()->subDay();
+
+        Activity::create([
+            'log_name' => 'departments',
+            'event' => 'created',
+            'description' => 'عملية اليوم',
+            'created_at' => $today,
+            'updated_at' => $today,
+        ]);
+
+        Activity::create([
+            'log_name' => 'departments',
+            'event' => 'updated',
+            'description' => 'عملية أمس',
+            'created_at' => $yesterday,
+            'updated_at' => $yesterday,
+        ]);
+
+        $this->getJson('/api/v1/activity-logs?period=today')
+            ->assertOk()
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0.description', 'عملية اليوم');
     }
 
     public function test_can_filter_activity_logs_by_every_existing_event_type_and_returns_events_in_meta(): void
