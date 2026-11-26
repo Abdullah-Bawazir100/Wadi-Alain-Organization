@@ -84,7 +84,47 @@ class UserApiTest extends TestCase
             ->assertJsonPath('data.user.user_name', '770000001')
             ->assertJsonPath('data.user.email', null)
             ->assertJsonPath('data.user.department', null)
+            ->assertJsonPath('data.user.is_active', true)
             ->assertJsonPath('data.user.must_change_password', true);
+    }
+
+    public function test_can_create_user_as_inactive_or_active_via_is_active_flag(): void
+    {
+        $inactiveResponse = $this->postJson('/api/v1/users', [
+            'name' => 'مستخدم موقف عند الإنشاء',
+            'phone' => '770000010',
+            'is_active' => false,
+        ]);
+
+        $inactiveResponse->assertCreated()
+            ->assertJsonPath('data.user.is_active', false);
+
+        $this->assertDatabaseHas('users', [
+            'phone' => '770000010',
+            'is_active' => false,
+        ]);
+
+        $activeResponse = $this->postJson('/api/v1/users', [
+            'name' => 'مستخدم نشط عند الإنشاء',
+            'phone' => '770000011',
+            'is_active' => true,
+        ]);
+
+        $activeResponse->assertCreated()
+            ->assertJsonPath('data.user.is_active', true);
+
+        $this->assertDatabaseHas('users', [
+            'phone' => '770000011',
+            'is_active' => true,
+        ]);
+
+        // Invalid is_active value -> 422
+        $this->postJson('/api/v1/users', [
+            'name' => 'مستخدم بقيمة غير صالحة',
+            'phone' => '770000012',
+            'is_active' => 'not-a-bool',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors(['is_active']);
     }
 
     public function test_cannot_create_user_with_duplicate_phone_or_email_or_inactive_department(): void

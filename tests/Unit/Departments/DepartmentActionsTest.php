@@ -9,6 +9,7 @@ use App\Modules\Departments\Application\Actions\DeactivateDepartmentAction;
 use App\Modules\Departments\Application\Actions\FindDepartmentByIdAction;
 use App\Modules\Departments\Application\Actions\GetDepartmentStatsAction;
 use App\Modules\Departments\Application\Actions\GetDepartmentsUsersStatsAction;
+use App\Modules\Departments\Application\Actions\GetDepartmentsWithUsersAction;
 use App\Modules\Departments\Application\Actions\UpdateDepartmentAction;
 use App\Modules\Departments\Application\DTOs\CreateDepartmentDTO;
 use App\Modules\Departments\Application\DTOs\DepartmentStatsDTO;
@@ -241,6 +242,20 @@ class DepartmentActionsTest extends TestCase
         $repository->shouldReceive('getUsersStats')->once()->andReturn($collection);
 
         $action = new GetDepartmentsUsersStatsAction($repository);
+
+        $this->assertSame($collection, $action->execute());
+    }
+
+    public function test_get_departments_with_users_action_delegates_to_repository(): void
+    {
+        $collection = collect([
+            new Department(['name' => 'قسم التقنية', 'is_active' => true]),
+        ]);
+
+        $repository = Mockery::mock(DepartmentRepositoryInterface::class);
+        $repository->shouldReceive('getAllWithUsers')->once()->andReturn($collection);
+
+        $action = new GetDepartmentsWithUsersAction($repository);
 
         $this->assertSame($collection, $action->execute());
     }

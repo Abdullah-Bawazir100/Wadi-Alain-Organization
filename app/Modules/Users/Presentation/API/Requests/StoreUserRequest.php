@@ -55,6 +55,7 @@ class StoreUserRequest extends FormRequest
                 'integer',
                 Rule::exists('departments', 'id')->where('is_active', true),
             ],
+            'is_active' => ['sometimes', 'boolean'],
         ];
     }
 
@@ -79,6 +80,8 @@ class StoreUserRequest extends FormRequest
 
             'department_id.integer' => 'معرف القسم يجب أن يكون رقما صحيحا.',
             'department_id.exists' => 'القسم المحدد غير موجود أو غير نشط.',
+
+            'is_active.boolean' => 'حالة المستخدم يجب أن تكون نشط أو غير نشط.',
         ];
     }
 }

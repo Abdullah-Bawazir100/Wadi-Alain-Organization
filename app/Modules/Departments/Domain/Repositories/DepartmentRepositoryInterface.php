@@ -40,4 +40,6 @@ interface DepartmentRepositoryInterface
     public function getStats(): DepartmentStatsDTO;
 
     public function getUsersStats(): Collection;
+
+    public function getAllWithUsers(): Collection;
 }
