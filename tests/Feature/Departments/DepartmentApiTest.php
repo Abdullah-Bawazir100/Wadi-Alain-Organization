@@ -439,4 +439,53 @@ class DepartmentApiTest extends TestCase
         $this->assertSame(0, $departmentsById[$empty->id]['users_count']);
         $this->assertSame([], $departmentsById[$empty->id]['users']);
     }
+
+    public function test_can_activate_department_only_or_with_associated_users(): void
+    {
+        // Option 1: Activate department ONLY without linked employees (activate_users = false)
+        $deptOnly = Department::factory()->inactive()->create(['name' => 'قسم العمليات']);
+        $empOnlyOne = User::factory()->inactive()->forDepartment($deptOnly)->create();
+        $empOnlyTwo = User::factory()->inactive()->forDepartment($deptOnly)->create();
+
+        $this->patchJson("/api/v1/departments/{$deptOnly->id}/activate", [
+            'activate_users' => false,
+        ])->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('message', 'تم تفعيل القسم بنجاح.')
+            ->assertJsonPath('data.is_active', true);
+
+        $this->assertTrue($deptOnly->fresh()->is_active);
+        $this->assertFalse($empOnlyOne->fresh()->is_active);
+        $this->assertFalse($empOnlyTwo->fresh()->is_active);
+
+        // Option 2: Activate department WITH its linked employees (activate_users = true)
+        $deptWithUsers = Department::factory()->inactive()->create(['name' => 'قسم الدعم الفني']);
+        $empWithOne = User::factory()->inactive()->forDepartment($deptWithUsers)->create();
+        $empWithTwo = User::factory()->inactive()->forDepartment($deptWithUsers)->create();
+
+        $this->patchJson("/api/v1/departments/{$deptWithUsers->id}/activate", [
+            'activate_users' => true,
+        ])->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('message', 'تم تفعيل القسم وتفعيل 2 موظف تابع له بنجاح.')
+            ->assertJsonPath('data.is_active', true);
+
+        $this->assertTrue($deptWithUsers->fresh()->is_active);
+        $this->assertTrue($empWithOne->fresh()->is_active);
+        $this->assertTrue($empWithTwo->fresh()->is_active);
+
+        // Empty department with activate_users = true activates department normally
+        $emptyInactiveDept = Department::factory()->inactive()->create(['name' => 'قسم فارغ']);
+        $this->patchJson("/api/v1/departments/{$emptyInactiveDept->id}/activate?activate_users=true")
+            ->assertOk()
+            ->assertJsonPath('message', 'تم تفعيل القسم بنجاح.')
+            ->assertJsonPath('data.is_active', true);
+
+        // Invalid boolean value -> 422
+        $anotherInactive = Department::factory()->inactive()->create(['name' => 'قسم آخر']);
+        $this->patchJson("/api/v1/departments/{$anotherInactive->id}/activate", [
+            'activate_users' => 'invalid',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors(['activate_users']);
+    }
 }

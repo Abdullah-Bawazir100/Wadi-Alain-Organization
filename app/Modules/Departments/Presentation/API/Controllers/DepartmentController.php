@@ -12,6 +12,7 @@ use App\Modules\Departments\Application\Actions\UpdateDepartmentAction;
 use App\Modules\Departments\Application\DTOs\CreateDepartmentDTO;
 use App\Modules\Departments\Application\DTOs\DepartmentFilterDTO;
 use App\Modules\Departments\Application\DTOs\UpdateDepartmentDTO;
+use App\Modules\Departments\Presentation\API\Requests\ActivateDepartmentRequest;
 use App\Modules\Departments\Presentation\API\Requests\IndexDepartmentRequest;
 use App\Modules\Departments\Presentation\API\Requests\StoreDepartmentRequest;
 use App\Modules\Departments\Presentation\API\Requests\UpdateDepartmentRequest;
@@ -135,13 +136,20 @@ class DepartmentController extends Controller
         );
     }
 
-    public function activate(int $department): JsonResponse
+    public function activate(int $department, ActivateDepartmentRequest $request): JsonResponse
     {
-        $activatedDepartment = $this->activateDepartmentAction->execute($department);
+        $result = $this->activateDepartmentAction->execute(
+            id: $department,
+            activateUsers: $request->shouldActivateUsers(),
+        );
+
+        $message = $result->activatedUsersCount > 0
+            ? "تم تفعيل القسم وتفعيل {$result->activatedUsersCount} موظف تابع له بنجاح."
+            : 'تم تفعيل القسم بنجاح.';
 
         return $this->success(
-            data: new DepartmentResource($activatedDepartment),
-            message: 'تم تفعيل القسم بنجاح.',
+            data: new DepartmentResource($result->department),
+            message: $message,
             statusCode: 200
         );
     }
