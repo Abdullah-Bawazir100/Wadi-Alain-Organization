@@ -109,6 +109,11 @@ class DepartmentRepositoryImplementation implements DepartmentRepositoryInterfac
         return $department->users()->where('is_active', true)->count();
     }
 
+    public function countInactiveUsers(Department $department): int
+    {
+        return $department->users()->where('is_active', false)->count();
+    }
+
     public function hasUser(Department $department, int $userId): bool
     {
         return $department->users()->where('id', $userId)->exists();
@@ -119,6 +124,32 @@ class DepartmentRepositoryImplementation implements DepartmentRepositoryInterfac
         $department->update(['is_active' => true]);
 
         return $department->refresh();
+    }
+
+    /**
+     * @return array{department: Department, activated_users_count: int}
+     */
+    public function activateWithUsers(Department $department): array
+    {
+        return DB::transaction(function () use ($department): array {
+            $inactiveUserIds = $department->users()
+                ->where('is_active', false)
+                ->pluck('id')
+                ->all();
+
+            $department->update(['is_active' => true]);
+
+            if ($inactiveUserIds !== []) {
+                User::query()
+                    ->whereIn('id', $inactiveUserIds)
+                    ->update(['is_active' => true]);
+            }
+
+            return [
+                'department' => $department->refresh(),
+                'activated_users_count' => count($inactiveUserIds),
+            ];
+        });
     }
 
     public function getStats(): DepartmentStatsDTO

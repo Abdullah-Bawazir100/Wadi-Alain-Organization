@@ -233,6 +233,41 @@ class UserApiTest extends TestCase
             ->assertJsonValidationErrors(['status', 'per_page']);
     }
 
+    public function test_can_filter_users_by_active_or_inactive_department(): void
+    {
+        $activeDepartment = Department::factory()->active()->create(['name' => 'قسم نشط']);
+        $inactiveDepartment = Department::factory()->inactive()->create(['name' => 'قسم موقوف']);
+
+        User::factory()->active()->forDepartment($activeDepartment)->create(['name' => 'موظف القسم النشط']);
+        User::factory()->inactive()->forDepartment($inactiveDepartment)->create(['name' => 'موظف القسم الموقوف 1']);
+        User::factory()->active()->forDepartment($inactiveDepartment)->create(['name' => 'موظف القسم الموقوف 2']);
+
+        // Filter by active department
+        $this->getJson("/api/v1/users?department_id={$activeDepartment->id}")
+            ->assertOk()
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0.name', 'موظف القسم النشط')
+            ->assertJsonPath('data.0.department.id', $activeDepartment->id);
+
+        // Filter by inactive department -> returns all users in that department regardless of department status
+        $inactiveDeptResponse = $this->getJson("/api/v1/users?department_id={$inactiveDepartment->id}");
+        $inactiveDeptResponse->assertOk()
+            ->assertJsonPath('meta.total', 2);
+
+        $names = collect($inactiveDeptResponse->json('data'))->pluck('name')->all();
+        $this->assertEqualsCanonicalizing(['موظف القسم الموقوف 1', 'موظف القسم الموقوف 2'], $names);
+
+        // department_id=all returns all users (1 admin + 3 created = 4)
+        $this->getJson('/api/v1/users?department_id=all')
+            ->assertOk()
+            ->assertJsonPath('meta.total', 4);
+
+        // Non-existent department_id -> 422
+        $this->getJson('/api/v1/users?department_id=999999')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['department_id']);
+    }
+
     public function test_can_show_user_and_returns_404_when_not_found_or_non_numeric(): void
     {
         $department = Department::factory()->create(['name' => 'قسم الحسابات']);

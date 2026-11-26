@@ -2,7 +2,7 @@
 
 namespace App\Modules\Departments\Application\Actions;
 
-use App\Models\Department;
+use App\Modules\Departments\Application\DTOs\ActivateDepartmentResultDTO;
 use App\Modules\Departments\Domain\Exceptions\DepartmentAlreadyActiveException;
 use App\Modules\Departments\Domain\Exceptions\DepartmentNotFoundException;
 use App\Modules\Departments\Domain\Repositories\DepartmentRepositoryInterface;
@@ -21,7 +21,7 @@ class ActivateDepartmentAction
      * @throws DepartmentNotFoundException
      * @throws DepartmentAlreadyActiveException
      */
-    public function execute(int $id): Department
+    public function execute(int $id, bool $activateUsers = false): ActivateDepartmentResultDTO
     {
         $department = $this->departmentRepository->findById($id);
 
@@ -31,6 +31,38 @@ class ActivateDepartmentAction
 
         if ($department->is_active) {
             throw new DepartmentAlreadyActiveException;
+        }
+
+        if ($activateUsers) {
+            $inactiveUsersCount = $this->departmentRepository->countInactiveUsers($department);
+
+            if ($inactiveUsersCount > 0) {
+                $result = $department->withoutActivityLogging(
+                    fn () => $this->departmentRepository->activateWithUsers($department)
+                );
+
+                $activated = $result['department'];
+                $activatedUsersCount = $result['activated_users_count'];
+
+                $this->activityLogger->record(new RecordActivityDTO(
+                    logName: 'departments',
+                    event: ActivityEvent::ACTIVATED->value,
+                    description: "تم تفعيل القسم ({$activated->name}) مع تفعيل {$activatedUsersCount} موظف تابع له.",
+                    subject: $activated,
+                    properties: [
+                        'activated_users_count' => $activatedUsersCount,
+                    ],
+                    changes: [
+                        'old' => ['is_active' => false],
+                        'attributes' => ['is_active' => true],
+                    ],
+                ));
+
+                return new ActivateDepartmentResultDTO(
+                    department: $activated,
+                    activatedUsersCount: $activatedUsersCount,
+                );
+            }
         }
 
         $activated = $department->withoutActivityLogging(
@@ -48,6 +80,9 @@ class ActivateDepartmentAction
             ],
         ));
 
-        return $activated;
+        return new ActivateDepartmentResultDTO(
+            department: $activated,
+            activatedUsersCount: 0,
+        );
     }
 }

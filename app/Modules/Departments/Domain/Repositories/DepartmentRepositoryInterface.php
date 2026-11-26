@@ -33,9 +33,16 @@ interface DepartmentRepositoryInterface
 
     public function countActiveUsers(Department $department): int;
 
+    public function countInactiveUsers(Department $department): int;
+
     public function hasUser(Department $department, int $userId): bool;
 
     public function activate(Department $department): Department;
+
+    /**
+     * @return array{department: Department, activated_users_count: int}
+     */
+    public function activateWithUsers(Department $department): array;
 
     public function getStats(): DepartmentStatsDTO;
 

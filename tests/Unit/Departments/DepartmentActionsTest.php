@@ -201,13 +201,15 @@ class DepartmentActionsTest extends TestCase
         $action->execute(7);
     }
 
-    public function test_activate_department_activates_and_records_activity(): void
+    public function test_activate_department_activates_department_only_by_default_and_records_activity(): void
     {
         $department = new Department(['name' => 'موقف', 'is_active' => false]);
         $activated = new Department(['name' => 'موقف', 'is_active' => true]);
 
         $repository = Mockery::mock(DepartmentRepositoryInterface::class);
         $repository->shouldReceive('findById')->once()->with(7)->andReturn($department);
+        $repository->shouldNotReceive('countInactiveUsers');
+        $repository->shouldNotReceive('activateWithUsers');
         $repository->shouldReceive('activate')->once()->with($department)->andReturn($activated);
 
         $logger = Mockery::mock(ActivityLoggerInterface::class);
@@ -216,8 +218,37 @@ class DepartmentActionsTest extends TestCase
             ->with(Mockery::on(fn (RecordActivityDTO $dto): bool => $dto->logName === 'departments' && $dto->event === 'activated'));
 
         $action = new ActivateDepartmentAction($repository, $logger);
+        $result = $action->execute(7);
 
-        $this->assertSame($activated, $action->execute(7));
+        $this->assertSame($activated, $result->department);
+        $this->assertSame(0, $result->activatedUsersCount);
+    }
+
+    public function test_activate_department_with_users_activates_department_and_inactive_users(): void
+    {
+        $department = new Department(['name' => 'قسم التقنية', 'is_active' => false]);
+        $activated = new Department(['name' => 'قسم التقنية', 'is_active' => true]);
+
+        $repository = Mockery::mock(DepartmentRepositoryInterface::class);
+        $repository->shouldReceive('findById')->once()->with(7)->andReturn($department);
+        $repository->shouldReceive('countInactiveUsers')->once()->with($department)->andReturn(2);
+        $repository->shouldReceive('activateWithUsers')->once()->with($department)->andReturn([
+            'department' => $activated,
+            'activated_users_count' => 2,
+        ]);
+
+        $logger = Mockery::mock(ActivityLoggerInterface::class);
+        $logger->shouldReceive('record')
+            ->once()
+            ->with(Mockery::on(fn (RecordActivityDTO $dto): bool => $dto->logName === 'departments'
+                && $dto->event === 'activated'
+                && ($dto->properties['activated_users_count'] ?? null) === 2));
+
+        $action = new ActivateDepartmentAction($repository, $logger);
+        $result = $action->execute(7, activateUsers: true);
+
+        $this->assertSame($activated, $result->department);
+        $this->assertSame(2, $result->activatedUsersCount);
     }
 
     public function test_get_department_stats_action_returns_stats_dto(): void
