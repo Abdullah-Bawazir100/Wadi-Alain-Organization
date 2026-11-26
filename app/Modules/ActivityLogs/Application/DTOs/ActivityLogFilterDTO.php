@@ -8,6 +8,8 @@ final readonly class ActivityLogFilterDTO
 {
     public const PERIOD_ALL = 'all';
 
+    public const PERIOD_TODAY = 'today';
+
     public const PERIOD_WEEK = 'week';
 
     public const PERIOD_MONTH = 'month';

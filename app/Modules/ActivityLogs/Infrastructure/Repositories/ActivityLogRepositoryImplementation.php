@@ -44,7 +44,13 @@ class ActivityLogRepositoryImplementation implements ActivityLogRepositoryInterf
 
     public function paginate(ActivityLogFilterDTO $filter): LengthAwarePaginator
     {
-        return $this->applyFilter(Activity::query()->with(['causer', 'subject']), $filter)
+        $query = $this->applyBaseFilter(Activity::query()->with(['causer', 'subject']), $filter);
+
+        return $this->applyIndexSearch($query, $filter->search)
+            ->when(
+                $filter->period === ActivityLogFilterDTO::PERIOD_TODAY,
+                fn (Builder $query) => $query->whereDate('created_at', Carbon::today())
+            )
             ->when(
                 $filter->period === ActivityLogFilterDTO::PERIOD_WEEK,
                 fn (Builder $query) => $query->where('created_at', '>=', Carbon::now()->subWeek())
@@ -217,7 +223,7 @@ class ActivityLogRepositoryImplementation implements ActivityLogRepositoryInterf
      * @param  Builder<Activity>  $query
      * @return Builder<Activity>
      */
-    private function applyFilter(Builder $query, ActivityLogFilterDTO $filter): Builder
+    private function applyBaseFilter(Builder $query, ActivityLogFilterDTO $filter): Builder
     {
         return $query
             ->when(
@@ -235,7 +241,36 @@ class ActivityLogRepositoryImplementation implements ActivityLogRepositoryInterf
             ->when(
                 $filter->causerId !== null,
                 fn (Builder $q) => $q->where('causer_id', $filter->causerId)
-            )
+            );
+    }
+
+    /**
+     * @param  Builder<Activity>  $query
+     * @return Builder<Activity>
+     */
+    private function applyIndexSearch(Builder $query, ?string $search): Builder
+    {
+        return $query->when(
+            $search !== null,
+            function (Builder $q) use ($search): void {
+                $like = '%'.$search.'%';
+
+                $q->whereHasMorph(
+                    'causer',
+                    [User::class],
+                    fn (Builder $causerQuery) => $causerQuery->where('name', 'like', $like)
+                );
+            }
+        );
+    }
+
+    /**
+     * @param  Builder<Activity>  $query
+     * @return Builder<Activity>
+     */
+    private function applyFilter(Builder $query, ActivityLogFilterDTO $filter): Builder
+    {
+        return $this->applyBaseFilter($query, $filter)
             ->when(
                 $filter->search !== null,
                 function (Builder $q) use ($filter): void {
@@ -244,14 +279,12 @@ class ActivityLogRepositoryImplementation implements ActivityLogRepositoryInterf
                     $matchedEvents = ActivityEvent::matchingValuesForSearch($searchTerm);
 
                     $q->where(function (Builder $subQuery) use ($like, $matchedEvents): void {
-                        $subQuery->where('description', 'like', $like)
-                            ->orWhere('event', 'like', $like)
+                        $subQuery->where('event', 'like', $like)
                             ->orWhereHasMorph(
                                 'causer',
                                 [User::class],
                                 fn (Builder $causerQuery) => $causerQuery
                                     ->where('name', 'like', $like)
-                                    ->orWhere('user_name', 'like', $like)
                             );
 
                         if ($matchedEvents !== []) {
