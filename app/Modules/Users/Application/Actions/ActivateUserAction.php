@@ -41,10 +41,14 @@ class ActivateUserAction
             throw new UserAlreadyActiveException;
         }
 
-        if ($user->department !== null && ! $user->department->is_active) {
+        $departments = $user->departments;
+
+        if ($departments->isNotEmpty() && $departments->every(fn ($department): bool => ! $department->is_active)) {
+            $firstInactive = $departments->first();
+
             throw new UserDepartmentInactiveException(
-                departmentId: $user->department->id,
-                departmentName: $user->department->name,
+                departmentId: $firstInactive->id,
+                departmentName: $firstInactive->name,
             );
         }
 

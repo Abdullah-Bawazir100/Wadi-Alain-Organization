@@ -28,15 +28,16 @@ class UserApiTest extends TestCase
         Sanctum::actingAs($this->admin, ['*']);
     }
 
-    public function test_can_create_user_with_department_auto_username_and_default_password(): void
+    public function test_can_create_user_with_departments_auto_username_and_default_password(): void
     {
-        $department = Department::factory()->active()->create(['name' => 'قسم التقنية']);
+        $tech = Department::factory()->active()->create(['name' => 'قسم التقنية']);
+        $hr = Department::factory()->active()->create(['name' => 'قسم الموارد']);
 
         $response = $this->postJson('/api/v1/users', [
             'name' => 'أحمد محمد',
             'phone' => '771234567',
             'email' => 'ahmed@example.com',
-            'department_id' => $department->id,
+            'department_ids' => [$tech->id, $hr->id],
         ]);
 
         $response->assertCreated()
@@ -48,9 +49,12 @@ class UserApiTest extends TestCase
             ->assertJsonPath('data.user.email', 'ahmed@example.com')
             ->assertJsonPath('data.user.is_active', true)
             ->assertJsonPath('data.user.must_change_password', true)
-            ->assertJsonPath('data.user.department', [
-                'id' => $department->id,
+            ->assertJsonCount(2, 'data.user.departments')
+            ->assertJsonPath('data.user.departments.0', [
+                'id' => $tech->id,
                 'name' => 'قسم التقنية',
+                'is_active' => true,
+                'user_is_active' => true,
             ]);
 
         $this->assertArrayNotHasKey('password', $response->json('data.user'));
@@ -83,9 +87,42 @@ class UserApiTest extends TestCase
         $response->assertCreated()
             ->assertJsonPath('data.user.user_name', '770000001')
             ->assertJsonPath('data.user.email', null)
-            ->assertJsonPath('data.user.department', null)
+            ->assertJsonPath('data.user.departments', [])
             ->assertJsonPath('data.user.is_active', true)
             ->assertJsonPath('data.user.must_change_password', true);
+    }
+
+    public function test_can_create_and_update_user_with_form_data_string_or_comma_separated_department_ids(): void
+    {
+        $deptOne = Department::factory()->active()->create(['name' => 'قسم 1']);
+        $deptTwo = Department::factory()->active()->create(['name' => 'قسم 2']);
+
+        // 1. JSON-encoded string "[1, 2]" (common when sent via form-data in Apidog/Postman)
+        $resOne = $this->post('/api/v1/users', [
+            'name' => 'موظف فورم 1',
+            'phone' => '770000051',
+            'department_ids' => "[{$deptOne->id}, {$deptTwo->id}]",
+        ], ['Accept' => 'application/json']);
+
+        $resOne->assertCreated()
+            ->assertJsonCount(2, 'data.user.departments');
+
+        // 2. Comma-separated string "1,2"
+        $resTwo = $this->post('/api/v1/users', [
+            'name' => 'موظف فورم 2',
+            'phone' => '770000052',
+            'department_ids' => "{$deptOne->id},{$deptTwo->id}",
+        ], ['Accept' => 'application/json']);
+
+        $resTwo->assertCreated()
+            ->assertJsonCount(2, 'data.user.departments');
+
+        // 3. Single integer in department_ids on update
+        $userId = $resTwo->json('data.user.id');
+        $this->putJson("/api/v1/users/{$userId}", [
+            'department_ids' => $deptOne->id,
+        ])->assertOk()
+            ->assertJsonCount(1, 'data.departments');
     }
 
     public function test_can_create_user_as_inactive_or_active_via_is_active_flag(): void
@@ -212,14 +249,14 @@ class UserApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('meta.total', 1)
             ->assertJsonPath('data.0.name', 'ليلى ناصر')
-            ->assertJsonPath('data.0.department.name', 'قسم الموارد');
+            ->assertJsonPath('data.0.departments.0.name', 'قسم الموارد');
 
         // Filter by department_id
         $this->getJson("/api/v1/users?department_id={$tech->id}")
             ->assertOk()
             ->assertJsonPath('meta.total', 1)
             ->assertJsonPath('data.0.name', 'سالم أحمد')
-            ->assertJsonPath('data.0.department.id', $tech->id);
+            ->assertJsonPath('data.0.departments.0.id', $tech->id);
 
         // Search by phone or name
         $this->getJson('/api/v1/users?search=771000001')
@@ -247,7 +284,7 @@ class UserApiTest extends TestCase
             ->assertOk()
             ->assertJsonPath('meta.total', 1)
             ->assertJsonPath('data.0.name', 'موظف القسم النشط')
-            ->assertJsonPath('data.0.department.id', $activeDepartment->id);
+            ->assertJsonPath('data.0.departments.0.id', $activeDepartment->id);
 
         // Filter by inactive department -> returns all users in that department regardless of department status
         $inactiveDeptResponse = $this->getJson("/api/v1/users?department_id={$inactiveDepartment->id}");
@@ -283,10 +320,12 @@ class UserApiTest extends TestCase
             ->assertJsonPath('success', true)
             ->assertJsonPath('data.id', $user->id)
             ->assertJsonPath('data.name', 'عمر خالد')
-            ->assertJsonPath('data.department', [
+            ->assertJsonPath('data.departments', [[
                 'id' => $department->id,
                 'name' => 'قسم الحسابات',
-            ]);
+                'is_active' => true,
+                'user_is_active' => true,
+            ]]);
 
         $this->assertArrayNotHasKey('password', $response->json('data'));
 
@@ -383,12 +422,12 @@ class UserApiTest extends TestCase
             'email' => 'old@example.com',
         ]);
 
-        // 1. Update phone -> user_name automatically updates to match phone, and department changes
+        // 1. Update phone -> user_name automatically updates to match phone, and departments sync
         $response = $this->putJson("/api/v1/users/{$user->id}", [
             'name' => 'أحمد جديد',
             'phone' => '773000099',
             'email' => 'old@example.com', // keeping same email works!
-            'department_id' => $newDepartment->id,
+            'department_ids' => [$newDepartment->id],
         ]);
 
         $response->assertOk()
@@ -398,26 +437,30 @@ class UserApiTest extends TestCase
             ->assertJsonPath('data.phone', '773000099')
             ->assertJsonPath('data.user_name', '773000099')
             ->assertJsonPath('data.email', 'old@example.com')
-            ->assertJsonPath('data.department', [
+            ->assertJsonPath('data.departments', [[
                 'id' => $newDepartment->id,
                 'name' => 'قسم جديد',
-            ]);
+                'is_active' => true,
+                'user_is_active' => true,
+            ]]);
 
-        // 2. Clear nullable email & department_id to null while keeping same phone
+        // 2. Clear nullable email & detach all departments while keeping same phone
         $this->patchJson("/api/v1/users/{$user->id}", [
             'phone' => '773000099',
             'email' => null,
-            'department_id' => null,
+            'department_ids' => [],
         ])->assertOk()
             ->assertJsonPath('data.email', null)
-            ->assertJsonPath('data.department', null);
+            ->assertJsonPath('data.departments', []);
 
         $this->assertDatabaseHas('users', [
             'id' => $user->id,
             'phone' => '773000099',
             'user_name' => '773000099',
             'email' => null,
-            'department_id' => null,
+        ]);
+        $this->assertDatabaseMissing('departments_users', [
+            'user_id' => $user->id,
         ]);
 
         $this->assertTrue(
@@ -536,33 +579,26 @@ class UserApiTest extends TestCase
             ->assertJsonPath('data.0.name', 'مستخدم موقف 2');
     }
 
-    public function test_cannot_activate_user_while_their_department_is_inactive_until_department_is_activated(): void
+    public function test_cannot_activate_user_while_all_their_departments_are_inactive_until_a_department_is_activated(): void
     {
-        $department = Department::factory()->active()->create(['name' => 'قسم المشتريات']);
-        $employee = User::factory()->active()->forDepartment($department)->create(['name' => 'موظف المشتريات']);
+        $inactiveDepartment = Department::factory()->inactive()->create(['name' => 'قسم المشتريات']);
+        $employee = User::factory()->inactive()->forDepartment($inactiveDepartment, isActiveInDepartment: false)->create(['name' => 'موظف المشتريات']);
 
-        // 1. Deactivate department along with its employee
-        $this->deleteJson("/api/v1/departments/{$department->id}?confirm=true")
-            ->assertOk();
-
-        $this->assertFalse($department->fresh()->is_active);
-        $this->assertFalse($employee->fresh()->is_active);
-
-        // 2. Attempting to activate the employee while department is inactive -> 409 Conflict
+        // 1. Attempting to activate the employee while their only department is inactive -> 409 Conflict
         $this->patchJson("/api/v1/users/{$employee->id}/activate")
             ->assertConflict()
             ->assertJsonPath('success', false)
             ->assertJsonPath('errors.code', 'USER_DEPARTMENT_INACTIVE')
-            ->assertJsonPath('errors.department_id', $department->id)
+            ->assertJsonPath('errors.department_id', $inactiveDepartment->id)
             ->assertJsonPath('errors.department_name', 'قسم المشتريات');
 
         $this->assertFalse($employee->fresh()->is_active);
 
-        // 3. Activate the department first
-        $this->patchJson("/api/v1/departments/{$department->id}/activate")
+        // 2. Activate the department first
+        $this->patchJson("/api/v1/departments/{$inactiveDepartment->id}/activate")
             ->assertOk();
 
-        // 4. Now activating the employee succeeds!
+        // 3. Now activating the employee succeeds!
         $this->patchJson("/api/v1/users/{$employee->id}/activate")
             ->assertOk()
             ->assertJsonPath('success', true)
@@ -570,8 +606,21 @@ class UserApiTest extends TestCase
 
         $this->assertTrue($employee->fresh()->is_active);
 
-        // 5. Standalone inactive user (no department) can still be activated directly
-        $standalone = User::factory()->inactive()->create(['department_id' => null]);
+        // 4. User belonging to both an inactive department AND an active department can be activated
+        $stillInactiveDept = Department::factory()->inactive()->create(['name' => 'قسم موقف']);
+        $activeDept = Department::factory()->active()->create(['name' => 'قسم نشط']);
+        $multiDeptUser = User::factory()
+            ->inactive()
+            ->forDepartment($stillInactiveDept, isActiveInDepartment: false)
+            ->forDepartment($activeDept, isActiveInDepartment: true)
+            ->create();
+
+        $this->patchJson("/api/v1/users/{$multiDeptUser->id}/activate")
+            ->assertOk()
+            ->assertJsonPath('data.is_active', true);
+
+        // 5. Standalone inactive user (no departments) can still be activated directly
+        $standalone = User::factory()->inactive()->create();
         $this->patchJson("/api/v1/users/{$standalone->id}/activate")
             ->assertOk()
             ->assertJsonPath('data.is_active', true);

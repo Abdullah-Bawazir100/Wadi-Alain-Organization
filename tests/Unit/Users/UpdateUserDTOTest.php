@@ -7,20 +7,20 @@ use PHPUnit\Framework\TestCase;
 
 class UpdateUserDTOTest extends TestCase
 {
-    public function test_update_user_dto_syncs_user_name_when_phone_is_updated(): void
+    public function test_update_user_dto_syncs_user_name_when_phone_is_updated_and_parses_departments(): void
     {
         $dto = UpdateUserDTO::fromArray([
             'name' => '  سالم علي  ',
             'phone' => '  775554433  ',
-            'department_id' => 2,
+            'department_ids' => [2, 5, 2],
         ]);
 
         $this->assertFalse($dto->isEmpty());
+        $this->assertSame([2, 5], $dto->departmentIds);
         $this->assertSame([
             'name' => 'سالم علي',
             'phone' => '775554433',
             'user_name' => '775554433',
-            'department_id' => 2,
         ], $dto->toArray());
     }
 
@@ -28,6 +28,7 @@ class UpdateUserDTOTest extends TestCase
     {
         $empty = UpdateUserDTO::fromArray([]);
         $this->assertTrue($empty->isEmpty());
+        $this->assertNull($empty->departmentIds);
         $this->assertSame([], $empty->toArray());
 
         $partial = UpdateUserDTO::fromArray([
@@ -36,9 +37,10 @@ class UpdateUserDTOTest extends TestCase
             'ignored' => 'value',
         ]);
 
+        $this->assertFalse($partial->isEmpty());
+        $this->assertSame([], $partial->departmentIds);
         $this->assertSame([
             'email' => null,
-            'department_id' => null,
         ], $partial->toArray());
     }
 }

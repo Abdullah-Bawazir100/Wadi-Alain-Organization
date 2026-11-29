@@ -5,7 +5,7 @@ namespace App\Models;
 use App\Shared\ActivityLog\Traits\HasActivityLog;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
-use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
@@ -22,7 +22,6 @@ class User extends Authenticatable
      * @var list<string>
      */
     protected $fillable = [
-        'department_id',
         'name',
         'phone',
         'user_name',
@@ -65,11 +64,13 @@ class User extends Authenticatable
     }
 
     /**
-     * @return BelongsTo<Department, $this>
+     * @return BelongsToMany<Department, $this>
      */
-    public function department(): BelongsTo
+    public function departments(): BelongsToMany
     {
-        return $this->belongsTo(Department::class);
+        return $this->belongsToMany(Department::class, 'departments_users')
+            ->withPivot('is_active')
+            ->withTimestamps();
     }
 
     /**

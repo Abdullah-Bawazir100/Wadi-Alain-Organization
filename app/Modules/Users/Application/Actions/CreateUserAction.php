@@ -17,7 +17,7 @@ class CreateUserAction
     public function execute(CreateUserDTO $dto): CreatedUserResultDTO
     {
         $temporaryPassword = $this->passwordGenerator->generate();
-        $user = $this->userRepository->create($dto->toArray($temporaryPassword));
+        $user = $this->userRepository->create($dto->toArray($temporaryPassword), $dto->departmentIds);
 
         return new CreatedUserResultDTO(
             user: $user,

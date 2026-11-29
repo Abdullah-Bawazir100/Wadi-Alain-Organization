@@ -20,14 +20,13 @@ class CreateUserActionTest extends TestCase
         $dto = CreateUserDTO::fromArray([
             'name' => 'خالد صالح',
             'phone' => '770001122',
-            'department_id' => 2,
+            'department_ids' => [2, 4],
         ]);
 
         $user = new User([
             'name' => 'خالد صالح',
             'phone' => '770001122',
             'user_name' => '770001122',
-            'department_id' => 2,
             'must_change_password' => true,
         ]);
 
@@ -37,7 +36,7 @@ class CreateUserActionTest extends TestCase
         $repository = Mockery::mock(UserRepositoryInterface::class);
         $repository->shouldReceive('create')
             ->once()
-            ->with($dto->toArray('Ab12Cd34Ef'))
+            ->with($dto->toArray('Ab12Cd34Ef'), [2, 4])
             ->andReturn($user);
 
         $action = new CreateUserAction($repository, $generator);

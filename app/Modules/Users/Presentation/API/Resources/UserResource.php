@@ -20,10 +20,15 @@ class UserResource extends JsonResource
             'email' => $this->email,
             'is_active' => (bool) $this->is_active,
             'must_change_password' => (bool) $this->must_change_password,
-            'department' => $this->whenLoaded('department', fn () => $this->department ? [
-                'id' => $this->department->id,
-                'name' => $this->department->name,
-            ] : null),
+            'departments' => $this->whenLoaded(
+                'departments',
+                fn (): array => $this->departments->map(fn ($department): array => [
+                    'id' => $department->id,
+                    'name' => $department->name,
+                    'is_active' => (bool) $department->is_active,
+                    'user_is_active' => (bool) ($department->pivot?->is_active ?? true),
+                ])->values()->all()
+            ),
             'last_login_at' => $this->last_login_at?->toISOString(),
             'created_at' => $this->created_at?->toISOString(),
             'updated_at' => $this->updated_at?->toISOString(),

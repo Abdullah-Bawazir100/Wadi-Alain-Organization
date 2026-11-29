@@ -48,7 +48,7 @@ class AuthApiTest extends TestCase
             ->assertJsonPath('data.user.id', $userId)
             ->assertJsonPath('data.user.user_name', '771234567')
             ->assertJsonPath('data.user.email', null)
-            ->assertJsonPath('data.user.department.name', 'قسم التقنية');
+            ->assertJsonPath('data.user.departments.0.name', 'قسم التقنية');
 
         $restrictedToken = $loginResponse->json('data.token');
         $this->assertIsString($restrictedToken);
