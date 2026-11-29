@@ -80,10 +80,14 @@ class ActivityLogApiTest extends TestCase
         $this->assertNotEmpty($archiveLogs->json('data.0.time_ago'));
         $this->assertIsString($archiveLogs->json('data.0.time_ago'));
 
-        $searchLogs = $this->getJson('/api/v1/activity-logs?search=المحاسبة');
-        $searchLogs->assertOk()
-            ->assertJsonPath('meta.total', 1)
-            ->assertJsonPath('data.0.module', 'departments');
+        // Search must NOT match event or description on GET /api/v1/activity-logs
+        $this->getJson('/api/v1/activity-logs?search='.urlencode('أرشفة'))
+            ->assertOk()
+            ->assertJsonPath('meta.total', 0);
+
+        $this->getJson('/api/v1/activity-logs?search='.urlencode('المحاسبة'))
+            ->assertOk()
+            ->assertJsonPath('meta.total', 0);
     }
 
     public function test_can_show_single_activity_log_and_returns_404_when_missing(): void
@@ -327,5 +331,187 @@ class ActivityLogApiTest extends TestCase
         $this->getJson('/api/v1/activity-logs/stats/weekly')
             ->assertForbidden()
             ->assertJsonPath('errors.code', 'PASSWORD_CHANGE_REQUIRED');
+    }
+
+    public function test_can_filter_activity_logs_by_period_week_month_or_all_and_by_event_or_causer_search(): void
+    {
+        $causer = User::withoutEvents(
+            fn () => User::factory()->create(['name' => 'سالم المشرف', 'user_name' => 'salem_admin'])
+        );
+
+        $threeDaysAgo = now()->subDays(3);
+        $fifteenDaysAgo = now()->subDays(15);
+        $fortyFiveDaysAgo = now()->subDays(45);
+
+        Activity::create([
+            'log_name' => 'departments',
+            'event' => 'created',
+            'description' => 'عملية قبل 3 أيام',
+            'causer_type' => User::class,
+            'causer_id' => $causer->id,
+            'created_at' => $threeDaysAgo,
+            'updated_at' => $threeDaysAgo,
+        ]);
+
+        Activity::create([
+            'log_name' => 'departments',
+            'event' => 'updated',
+            'description' => 'عملية قبل 15 يوما',
+            'created_at' => $fifteenDaysAgo,
+            'updated_at' => $fifteenDaysAgo,
+        ]);
+
+        Activity::create([
+            'log_name' => 'departments',
+            'event' => 'deactivated',
+            'description' => 'عملية قبل 45 يوما',
+            'created_at' => $fortyFiveDaysAgo,
+            'updated_at' => $fortyFiveDaysAgo,
+        ]);
+
+        // Last week -> 1 log (3 days ago)
+        $this->getJson('/api/v1/activity-logs?period=week')
+            ->assertOk()
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0.description', 'عملية قبل 3 أيام');
+
+        // Last month -> 2 logs (3 days ago + 15 days ago)
+        $this->getJson('/api/v1/activity-logs?period=month')
+            ->assertOk()
+            ->assertJsonPath('meta.total', 2);
+
+        // All (explicit & default) -> all 3 logs
+        $this->getJson('/api/v1/activity-logs?period=all')
+            ->assertOk()
+            ->assertJsonPath('meta.total', 3);
+
+        $this->getJson('/api/v1/activity-logs')
+            ->assertOk()
+            ->assertJsonPath('meta.total', 3);
+
+        // Filter by event using official Arabic label (إنشاء / تحديث / إيقاف)
+        $this->getJson('/api/v1/activity-logs?event='.urlencode('إنشاء'))
+            ->assertOk()
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0.event', 'إنشاء');
+
+        $this->getJson('/api/v1/activity-logs?event='.urlencode('تحديث'))
+            ->assertOk()
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0.event', 'تحديث');
+
+        $this->getJson('/api/v1/activity-logs?event='.urlencode('إيقاف'))
+            ->assertOk()
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0.event', 'إيقاف');
+
+        // Search by user (causer) name only
+        $this->getJson('/api/v1/activity-logs?search='.urlencode('سالم المشرف'))
+            ->assertOk()
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0.causer.name', 'سالم المشرف');
+
+        // Search by user_name, description, or event must NOT match on GET /api/v1/activity-logs
+        $this->getJson('/api/v1/activity-logs?search=salem_admin')
+            ->assertOk()
+            ->assertJsonPath('meta.total', 0);
+
+        $this->getJson('/api/v1/activity-logs?search='.urlencode('عملية قبل 15 يوما'))
+            ->assertOk()
+            ->assertJsonPath('meta.total', 0);
+
+        $this->getJson('/api/v1/activity-logs?search='.urlencode('إنشاء'))
+            ->assertOk()
+            ->assertJsonPath('meta.total', 0);
+
+        $this->getJson('/api/v1/activity-logs?search='.urlencode('تحديث'))
+            ->assertOk()
+            ->assertJsonPath('meta.total', 0);
+
+        $this->getJson('/api/v1/activity-logs?search=created')
+            ->assertOk()
+            ->assertJsonPath('meta.total', 0);
+
+        // Invalid period -> 422
+        $this->getJson('/api/v1/activity-logs?period=day')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['period']);
+    }
+
+    public function test_can_filter_activity_logs_by_period_today(): void
+    {
+        $today = now();
+        $yesterday = now()->subDay();
+
+        Activity::create([
+            'log_name' => 'departments',
+            'event' => 'created',
+            'description' => 'عملية اليوم',
+            'created_at' => $today,
+            'updated_at' => $today,
+        ]);
+
+        Activity::create([
+            'log_name' => 'departments',
+            'event' => 'updated',
+            'description' => 'عملية أمس',
+            'created_at' => $yesterday,
+            'updated_at' => $yesterday,
+        ]);
+
+        $this->getJson('/api/v1/activity-logs?period=today')
+            ->assertOk()
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0.description', 'عملية اليوم');
+    }
+
+    public function test_can_filter_activity_logs_by_every_existing_event_type_and_returns_events_in_meta(): void
+    {
+        foreach (ActivityEvent::cases() as $eventCase) {
+            Activity::create([
+                'log_name' => 'system',
+                'event' => $eventCase->value,
+                'description' => 'اختبار عملية '.$eventCase->label(),
+            ]);
+        }
+
+        $totalEvents = count(ActivityEvent::cases());
+
+        // Response meta includes all available events for frontend dropdown
+        $this->getJson('/api/v1/activity-logs')
+            ->assertOk()
+            ->assertJsonPath('meta.total', $totalEvents)
+            ->assertJsonPath('meta.events', ActivityEvent::options());
+
+        // Filter by every single existing event (both English key and official Arabic label)
+        foreach (ActivityEvent::cases() as $eventCase) {
+            $this->getJson('/api/v1/activity-logs?event='.urlencode($eventCase->value))
+                ->assertOk()
+                ->assertJsonPath('meta.total', 1)
+                ->assertJsonPath('data.0.event', $eventCase->label());
+
+            $this->getJson('/api/v1/activity-logs?event='.urlencode($eventCase->label()))
+                ->assertOk()
+                ->assertJsonPath('meta.total', 1)
+                ->assertJsonPath('data.0.event', $eventCase->label());
+        }
+
+        // event=all and event=الكل return all logs
+        $this->getJson('/api/v1/activity-logs?event=all')
+            ->assertOk()
+            ->assertJsonPath('meta.total', $totalEvents);
+
+        $this->getJson('/api/v1/activity-logs?event='.urlencode('الكل'))
+            ->assertOk()
+            ->assertJsonPath('meta.total', $totalEvents);
+
+        // Invalid or multi-value event -> 422
+        $this->getJson('/api/v1/activity-logs?event=unknown_event')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['event']);
+
+        $this->getJson('/api/v1/activity-logs?event=created,updated')
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['event']);
     }
 }

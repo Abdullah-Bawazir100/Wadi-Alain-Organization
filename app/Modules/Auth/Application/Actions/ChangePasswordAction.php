@@ -36,21 +36,26 @@ class ChangePasswordAction
         }
 
         $updatedUser = $user->withoutActivityLogging(
-            fn () => $this->authRepository->updatePassword($user, $dto->newPassword)
+            fn () => $this->authRepository->updatePassword($user, $dto->newPassword, $dto->email)
         );
 
         $this->authRepository->revokeAllTokens($updatedUser);
         $token = $this->authRepository->createAccessToken($updatedUser, $dto->deviceName, ['*']);
 
+        $description = $dto->email !== null
+            ? "قام المستخدم ({$updatedUser->name}) بتغيير كلمة المرور وتحديث البريد الإلكتروني."
+            : "قام المستخدم ({$updatedUser->name}) بتغيير كلمة المرور.";
+
         $this->activityLogger->record(new RecordActivityDTO(
             logName: 'auth',
             event: ActivityEvent::PASSWORD_CHANGED->value,
-            description: "قام المستخدم ({$updatedUser->name}) بتغيير كلمة المرور.",
+            description: $description,
             subject: $updatedUser,
             causer: $updatedUser,
             properties: array_filter([
                 'device_name' => $dto->deviceName,
                 'ip_address' => $dto->ipAddress,
+                'email_updated' => $dto->email !== null ? true : null,
             ], static fn (mixed $value): bool => $value !== null),
         ));
 

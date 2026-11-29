@@ -41,4 +41,100 @@ enum ActivityEvent: string
 
         return self::tryFrom($event)?->label() ?? $event;
     }
+
+    /**
+     * @return list<string>
+     */
+    public static function values(): array
+    {
+        return array_map(static fn (self $case): string => $case->value, self::cases());
+    }
+
+    /**
+     * Return all available events formatted for frontend dropdown menus.
+     *
+     * @return list<array{value: string, label: string}>
+     */
+    public static function options(): array
+    {
+        return array_map(
+            static fn (self $case): array => [
+                'value' => $case->value,
+                'label' => $case->label(),
+            ],
+            self::cases()
+        );
+    }
+
+    public static function isAllValue(?string $value): bool
+    {
+        if ($value === null) {
+            return false;
+        }
+
+        return in_array(mb_strtolower(trim($value)), ['all', 'الكل'], true);
+    }
+
+    /**
+     * Resolve an incoming English key or official Arabic label into an ActivityEvent case.
+     */
+    public static function resolve(?string $value): ?self
+    {
+        if ($value === null || trim($value) === '') {
+            return null;
+        }
+
+        $trimmed = trim($value);
+        $byKey = self::tryFrom(mb_strtolower($trimmed));
+
+        if ($byKey !== null) {
+            return $byKey;
+        }
+
+        foreach (self::cases() as $case) {
+            if ($case->label() === $trimmed) {
+                return $case;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Normalize an incoming event filter (English key or Arabic label) to its stored value.
+     */
+    public static function normalize(?string $value): ?string
+    {
+        if ($value === null || trim($value) === '' || self::isAllValue($value)) {
+            return null;
+        }
+
+        $trimmed = trim($value);
+
+        return self::resolve($trimmed)?->value ?? $trimmed;
+    }
+
+    /**
+     * Return stored event keys whose English value or Arabic label matches a search term.
+     *
+     * @return list<string>
+     */
+    public static function matchingValuesForSearch(string $term): array
+    {
+        $needle = mb_strtolower(trim($term));
+
+        if ($needle === '') {
+            return [];
+        }
+
+        $matched = [];
+
+        foreach (self::cases() as $case) {
+            if (str_contains(mb_strtolower($case->value), $needle) || str_contains(mb_strtolower($case->label()), $needle)) {
+                $matched[] = $case->value;
+            }
+        }
+
+        return $matched;
+    }
 }

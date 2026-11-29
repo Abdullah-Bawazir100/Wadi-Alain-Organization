@@ -42,7 +42,7 @@ class AuthController extends Controller
                 'user' => new UserResource($result->user),
             ],
             message: $mustChangePassword
-                ? 'يجب تغيير كلمة المرور الافتراضية قبل الدخول إلى النظام.'
+                ? 'يجب تغيير كلمة المرور الافتراضية وتحديث البريد الإلكتروني قبل الدخول إلى النظام.'
                 : 'تم تسجيل الدخول بنجاح.',
             statusCode: 200
         );
@@ -63,7 +63,7 @@ class AuthController extends Controller
                 'must_change_password' => false,
                 'user' => new UserResource($result->user),
             ],
-            message: 'تم تغيير كلمة المرور بنجاح. يمكنك الآن استخدام النظام.',
+            message: 'تم تغيير كلمة المرور البريد الإلكتروني بنجاح. يمكنك الآن استخدام النظام.',
             statusCode: 200
         );
     }
@@ -88,7 +88,7 @@ class AuthController extends Controller
     public function me(Request $request): JsonResponse
     {
         /** @var User $user */
-        $user = $request->user()->load('department');
+        $user = $request->user()->load('departments');
 
         return $this->success(
             data: new UserResource($user),

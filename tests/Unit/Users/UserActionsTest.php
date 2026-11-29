@@ -69,7 +69,7 @@ class UserActionsTest extends TestCase
                 'name' => 'جديد',
                 'phone' => '772222222',
                 'user_name' => '772222222',
-            ])
+            ], null)
             ->andReturn($updated);
 
         $action = new UpdateUserAction($repository);
@@ -194,14 +194,14 @@ class UserActionsTest extends TestCase
         $action->execute(13);
     }
 
-    public function test_activate_user_throws_409_when_user_department_is_inactive(): void
+    public function test_activate_user_throws_409_when_all_user_departments_are_inactive(): void
     {
         $inactiveDepartment = new Department;
         $inactiveDepartment->setRawAttributes(['id' => 9, 'name' => 'قسم المبيعات', 'is_active' => false]);
 
         $user = new User;
-        $user->setRawAttributes(['id' => 14, 'name' => 'سالم', 'is_active' => false, 'department_id' => 9]);
-        $user->setRelation('department', $inactiveDepartment);
+        $user->setRawAttributes(['id' => 14, 'name' => 'سالم', 'is_active' => false]);
+        $user->setRelation('departments', collect([$inactiveDepartment]));
 
         $repository = Mockery::mock(UserRepositoryInterface::class);
         $repository->shouldReceive('findById')->once()->with(14)->andReturn($user);
@@ -222,7 +222,7 @@ class UserActionsTest extends TestCase
     {
         $user = new User;
         $user->setRawAttributes(['id' => 14, 'name' => 'سالم', 'is_active' => false]);
-        $user->setRelation('department', null);
+        $user->setRelation('departments', collect());
 
         $activated = new User;
         $activated->setRawAttributes(['id' => 14, 'name' => 'سالم', 'is_active' => true]);

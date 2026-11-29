@@ -4,11 +4,14 @@ namespace App\Modules\Users\Application\DTOs;
 
 final readonly class CreateUserDTO
 {
+    /**
+     * @param  list<int>  $departmentIds
+     */
     public function __construct(
         public string $name,
         public string $phone,
         public ?string $email = null,
-        public ?int $departmentId = null,
+        public array $departmentIds = [],
         public bool $isActive = true,
     ) {}
 
@@ -17,13 +20,21 @@ final readonly class CreateUserDTO
      */
     public static function fromArray(array $data): self
     {
+        $departmentIds = [];
+
+        if (isset($data['department_ids']) && is_array($data['department_ids'])) {
+            $departmentIds = array_values(array_unique(array_map('intval', $data['department_ids'])));
+        } elseif (isset($data['department_id']) && $data['department_id'] !== '') {
+            $departmentIds = [(int) $data['department_id']];
+        }
+
         return new self(
             name: trim((string) $data['name']),
             phone: trim((string) $data['phone']),
             email: isset($data['email']) && trim((string) $data['email']) !== ''
                 ? trim((string) $data['email'])
                 : null,
-            departmentId: isset($data['department_id']) ? (int) $data['department_id'] : null,
+            departmentIds: $departmentIds,
             isActive: (bool) ($data['is_active'] ?? true),
         );
     }
@@ -34,7 +45,6 @@ final readonly class CreateUserDTO
     public function toArray(string $defaultPassword): array
     {
         return [
-            'department_id' => $this->departmentId,
             'name' => $this->name,
             'phone' => $this->phone,
             'user_name' => $this->phone,

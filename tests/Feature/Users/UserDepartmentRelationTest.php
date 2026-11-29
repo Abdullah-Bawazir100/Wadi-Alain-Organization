@@ -12,32 +12,52 @@ class UserDepartmentRelationTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_user_can_belong_to_a_department_and_department_lists_its_users(): void
+    public function test_user_can_belong_to_multiple_departments_via_departments_users_pivot(): void
     {
-        $department = Department::factory()->create(['name' => 'قسم التقنية']);
-        $users = User::factory()->count(2)->forDepartment($department)->create();
+        $tech = Department::factory()->create(['name' => 'قسم التقنية']);
+        $hr = Department::factory()->create(['name' => 'قسم الموارد']);
 
-        $this->assertTrue($users[0]->is_active);
-        $this->assertSame($department->id, $users[0]->department->id);
-        $this->assertCount(2, $department->fresh()->users);
+        $user = User::factory()
+            ->forDepartment($tech, isActiveInDepartment: true)
+            ->forDepartment($hr, isActiveInDepartment: false)
+            ->create();
+
+        $this->assertTrue($user->is_active);
+        $this->assertCount(2, $user->fresh()->departments);
+        $this->assertCount(1, $tech->fresh()->users);
+        $this->assertCount(1, $hr->fresh()->users);
+
+        $this->assertDatabaseHas('departments_users', [
+            'user_id' => $user->id,
+            'department_id' => $tech->id,
+            'is_active' => true,
+        ]);
+
+        $this->assertDatabaseHas('departments_users', [
+            'user_id' => $user->id,
+            'department_id' => $hr->id,
+            'is_active' => false,
+        ]);
     }
 
-    public function test_user_can_exist_without_a_department_and_null_on_delete_preserves_user(): void
+    public function test_user_can_exist_without_departments_and_deleting_department_preserves_user(): void
     {
-        $standaloneUser = User::factory()->create(['department_id' => null]);
-        $this->assertNull($standaloneUser->department);
+        $standaloneUser = User::factory()->create();
+        $this->assertCount(0, $standaloneUser->departments);
 
         $department = Department::factory()->create();
         $departmentUser = User::factory()->forDepartment($department)->create();
 
         $department->delete();
 
-        $departmentUser->refresh();
         $this->assertDatabaseHas('users', [
             'id' => $departmentUser->id,
-            'department_id' => null,
         ]);
-        $this->assertNull($departmentUser->department_id);
+        $this->assertDatabaseMissing('departments_users', [
+            'user_id' => $departmentUser->id,
+            'department_id' => $department->id,
+        ]);
+        $this->assertCount(0, $departmentUser->fresh()->departments);
     }
 
     public function test_user_automatically_logs_activity_without_leaking_password(): void

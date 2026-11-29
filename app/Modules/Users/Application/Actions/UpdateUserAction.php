@@ -34,6 +34,6 @@ class UpdateUserAction
             throw new CannotChangeOwnStatusException;
         }
 
-        return $this->userRepository->update($user, $dto->toArray());
+        return $this->userRepository->update($user, $dto->toArray(), $dto->departmentIds);
     }
 }

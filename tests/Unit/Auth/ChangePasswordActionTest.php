@@ -69,10 +69,18 @@ class ChangePasswordActionTest extends TestCase
         $user->setRawAttributes(['name' => 'أحمد', 'password' => 'hashed-old', 'must_change_password' => true]);
 
         $updatedUser = new User;
-        $updatedUser->setRawAttributes(['name' => 'أحمد', 'password' => 'hashed-new', 'must_change_password' => false]);
+        $updatedUser->setRawAttributes([
+            'name' => 'أحمد',
+            'email' => 'ahmed@gmail.com',
+            'password' => 'hashed-new',
+            'must_change_password' => false,
+        ]);
 
         $repository = Mockery::mock(AuthRepositoryInterface::class);
-        $repository->shouldReceive('updatePassword')->once()->with($user, 'NewSecret123')->andReturn($updatedUser);
+        $repository->shouldReceive('updatePassword')
+            ->once()
+            ->with($user, 'NewSecret123', 'ahmed@gmail.com')
+            ->andReturn($updatedUser);
         $repository->shouldReceive('revokeAllTokens')->once()->with($updatedUser);
         $repository->shouldReceive('createAccessToken')->once()->with($updatedUser, 'web', ['*'])->andReturn('full-access-token');
 
@@ -85,10 +93,11 @@ class ChangePasswordActionTest extends TestCase
             ->once()
             ->with(Mockery::on(fn (RecordActivityDTO $dto): bool => $dto->logName === 'auth'
                 && $dto->event === 'password_changed'
-                && $dto->subject === $updatedUser));
+                && $dto->subject === $updatedUser
+                && ($dto->properties['email_updated'] ?? null) === true));
 
         $action = new ChangePasswordAction($repository, $hasher, $logger);
-        $result = $action->execute($user, new ChangePasswordDTO('TempPass12', 'NewSecret123', 'web', '127.0.0.1'));
+        $result = $action->execute($user, new ChangePasswordDTO('TempPass12', 'NewSecret123', 'ahmed@gmail.com', 'web', '127.0.0.1'));
 
         $this->assertSame($updatedUser, $result->user);
         $this->assertSame('full-access-token', $result->token);

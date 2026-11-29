@@ -11,7 +11,7 @@ class AuthRepositoryImplementation implements AuthRepositoryInterface
     public function findByIdentifier(string $identifier): ?User
     {
         return User::query()
-            ->with('department')
+            ->with('departments')
             ->where('user_name', $identifier)
             ->orWhere('phone', $identifier)
             ->orWhere('email', $identifier)
@@ -22,17 +22,23 @@ class AuthRepositoryImplementation implements AuthRepositoryInterface
     {
         $user->forceFill(['last_login_at' => now()])->save();
 
-        return $user->refresh()->load('department');
+        return $user->refresh()->load('departments');
     }
 
-    public function updatePassword(User $user, string $newPassword): User
+    public function updatePassword(User $user, string $newPassword, ?string $email = null): User
     {
-        $user->forceFill([
+        $attributes = [
             'password' => $newPassword,
             'must_change_password' => false,
-        ])->save();
+        ];
 
-        return $user->refresh()->load('department');
+        if ($email !== null) {
+            $attributes['email'] = $email;
+        }
+
+        $user->forceFill($attributes)->save();
+
+        return $user->refresh()->load('departments');
     }
 
     /**

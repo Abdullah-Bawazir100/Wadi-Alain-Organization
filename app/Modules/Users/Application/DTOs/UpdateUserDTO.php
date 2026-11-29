@@ -6,9 +6,11 @@ final readonly class UpdateUserDTO
 {
     /**
      * @param  array<string, mixed>  $attributes
+     * @param  list<int>|null  $departmentIds
      */
     private function __construct(
         private array $attributes,
+        public ?array $departmentIds = null,
     ) {}
 
     /**
@@ -17,6 +19,7 @@ final readonly class UpdateUserDTO
     public static function fromArray(array $data): self
     {
         $attributes = [];
+        $departmentIds = null;
 
         if (array_key_exists('name', $data)) {
             $attributes['name'] = trim((string) $data['name']);
@@ -33,13 +36,17 @@ final readonly class UpdateUserDTO
             $attributes['email'] = $email !== '' ? $email : null;
         }
 
-        if (array_key_exists('department_id', $data)) {
-            $attributes['department_id'] = $data['department_id'] !== null
-                ? (int) $data['department_id']
-                : null;
+        if (array_key_exists('department_ids', $data)) {
+            $departmentIds = is_array($data['department_ids'])
+                ? array_values(array_unique(array_map('intval', $data['department_ids'])))
+                : [];
+        } elseif (array_key_exists('department_id', $data)) {
+            $departmentIds = $data['department_id'] !== null && $data['department_id'] !== ''
+                ? [(int) $data['department_id']]
+                : [];
         }
 
-        return new self($attributes);
+        return new self($attributes, $departmentIds);
     }
 
     /**
@@ -52,6 +59,6 @@ final readonly class UpdateUserDTO
 
     public function isEmpty(): bool
     {
-        return $this->attributes === [];
+        return $this->attributes === [] && $this->departmentIds === null;
     }
 }

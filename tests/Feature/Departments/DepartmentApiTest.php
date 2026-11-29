@@ -341,50 +341,200 @@ class DepartmentApiTest extends TestCase
             ]);
     }
 
-    public function test_deactivating_department_with_active_users_warns_first_then_deactivates_all_on_confirm(): void
+    public function test_deactivating_department_with_active_users_warns_first_then_deactivates_them_in_that_department_only(): void
     {
-        $department = Department::factory()->active()->create(['name' => 'قسم المبيعات']);
-        $employeeOne = User::factory()->active()->forDepartment($department)->create(['must_change_password' => false]);
-        $employeeTwo = User::factory()->active()->forDepartment($department)->create(['must_change_password' => false]);
+        $salesDept = Department::factory()->active()->create(['name' => 'قسم المبيعات']);
+        $techDept = Department::factory()->active()->create(['name' => 'قسم التقنية']);
+
+        // Employee One works in BOTH Sales and Tech; Employee Two works only in Sales
+        $employeeOne = User::factory()
+            ->active()
+            ->forDepartment($salesDept, isActiveInDepartment: true)
+            ->forDepartment($techDept, isActiveInDepartment: true)
+            ->create(['must_change_password' => false]);
+        $employeeTwo = User::factory()
+            ->active()
+            ->forDepartment($salesDept, isActiveInDepartment: true)
+            ->create(['must_change_password' => false]);
+
         $employeeToken = $employeeOne->createToken('mobile', ['*'])->plainTextToken;
 
         // 1. First attempt without confirm=true -> 409 warning, nothing deactivated
-        $this->deleteJson("/api/v1/departments/{$department->id}")
+        $this->deleteJson("/api/v1/departments/{$salesDept->id}")
             ->assertConflict()
             ->assertJsonPath('success', false)
             ->assertJsonPath('errors.code', 'DEPARTMENT_HAS_ACTIVE_USERS')
             ->assertJsonPath('errors.requires_confirmation', true)
             ->assertJsonPath('errors.active_users_count', 2);
 
-        $this->assertTrue($department->fresh()->is_active);
-        $this->assertTrue($employeeOne->fresh()->is_active);
-        $this->assertTrue($employeeTwo->fresh()->is_active);
+        $this->assertTrue($salesDept->fresh()->is_active);
+        $this->assertDatabaseHas('departments_users', [
+            'department_id' => $salesDept->id,
+            'user_id' => $employeeOne->id,
+            'is_active' => true,
+        ]);
 
-        // 2. Second attempt with confirm=true -> deactivates department + all active users + revokes their tokens
-        $this->deleteJson("/api/v1/departments/{$department->id}?confirm=true")
+        // 2. Second attempt with confirm=true -> deactivates department + sets pivot is_active=false ONLY in Sales
+        $this->deleteJson("/api/v1/departments/{$salesDept->id}?confirm=true")
             ->assertOk()
             ->assertJsonPath('success', true)
             ->assertJsonPath('message', 'تم إيقاف القسم وإيقاف 2 موظف تابع له بنجاح.')
             ->assertJsonPath('data.is_active', false);
 
-        $this->assertFalse($department->fresh()->is_active);
-        $this->assertFalse($employeeOne->fresh()->is_active);
-        $this->assertFalse($employeeTwo->fresh()->is_active);
-        $this->assertSame(0, $employeeOne->tokens()->count());
+        $this->assertFalse($salesDept->fresh()->is_active);
 
-        // Employee's token is immediately rejected
+        // Both employees are now inactive inside Sales department
+        $this->assertDatabaseHas('departments_users', [
+            'department_id' => $salesDept->id,
+            'user_id' => $employeeOne->id,
+            'is_active' => false,
+        ]);
+        $this->assertDatabaseHas('departments_users', [
+            'department_id' => $salesDept->id,
+            'user_id' => $employeeTwo->id,
+            'is_active' => false,
+        ]);
+
+        // Employee One REMAINS active in Tech department AND global user account + token remain active!
+        $this->assertDatabaseHas('departments_users', [
+            'department_id' => $techDept->id,
+            'user_id' => $employeeOne->id,
+            'is_active' => true,
+        ]);
+        $this->assertTrue($employeeOne->fresh()->is_active);
+        $this->assertTrue($employeeTwo->fresh()->is_active);
+
         auth()->forgetGuards();
         $this->withToken($employeeToken)
             ->getJson('/api/v1/auth/me')
-            ->assertUnauthorized();
+            ->assertOk();
 
-        // 3. Admin belonging to a department cannot deactivate their own department
+        // 3. User belonging to a department cannot deactivate the department they work in
         $ownDepartment = Department::factory()->active()->create(['name' => 'قسم الإدارة']);
-        $this->authUser->update(['department_id' => $ownDepartment->id]);
+        $this->authUser->departments()->attach($ownDepartment->id, ['is_active' => true]);
         Sanctum::actingAs($this->authUser->fresh(), ['*']);
 
         $this->deleteJson("/api/v1/departments/{$ownDepartment->id}?confirm=true")
             ->assertConflict()
-            ->assertJsonPath('message', 'لا يمكنك إيقاف قسم تنتمي إليه لأن ذلك سيؤدي لإيقاف حسابك الشخصي.');
+            ->assertJsonPath('message', 'لا يمكنك إيقاف قسم تعمل فيه.');
+    }
+
+    public function test_can_fetch_all_departments_with_their_associated_users(): void
+    {
+        $tech = Department::factory()->active()->create([
+            'name' => 'قسم التقنية',
+            'description' => 'تطوير الأنظمة',
+        ]);
+        $hr = Department::factory()->inactive()->create([
+            'name' => 'قسم الموارد البشرية',
+            'description' => 'شؤون الموظفين',
+        ]);
+        $empty = Department::factory()->active()->create([
+            'name' => 'قسم التخطيط',
+        ]);
+
+        [$techUserOne, $techUserTwo, $hrUser] = User::withoutEvents(function () use ($tech, $hr): array {
+            $u1 = User::factory()->active()->forDepartment($tech, isActiveInDepartment: true)->create(['name' => 'أحمد التقني']);
+            $u2 = User::factory()->active()->forDepartment($tech, isActiveInDepartment: false)->create(['name' => 'سالم المبرمج']);
+            $u3 = User::factory()->active()->forDepartment($hr, isActiveInDepartment: false)->create(['name' => 'خالد الموارد']);
+            User::factory()->active()->create(['name' => 'مستخدم بدون قسم']);
+
+            return [$u1, $u2, $u3];
+        });
+
+        $response = $this->getJson('/api/v1/departments/with-users');
+
+        $response->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('message', 'تم جلب الأقسام مع المستخدمين المرتبطين بها بنجاح.')
+            ->assertJsonCount(3, 'data');
+
+        $departmentsById = collect($response->json('data'))->keyBy('id');
+
+        $this->assertSame('قسم التقنية', $departmentsById[$tech->id]['name']);
+        $this->assertTrue($departmentsById[$tech->id]['is_active']);
+        $this->assertSame(2, $departmentsById[$tech->id]['users_count']);
+        $this->assertSame(
+            [$techUserTwo->id, $techUserOne->id],
+            collect($departmentsById[$tech->id]['users'])->pluck('id')->all()
+        );
+        $this->assertSame('سالم المبرمج', $departmentsById[$tech->id]['users'][0]['name']);
+        $this->assertFalse($departmentsById[$tech->id]['users'][0]['is_active_in_department']);
+        $this->assertTrue($departmentsById[$tech->id]['users'][1]['is_active_in_department']);
+        $this->assertArrayNotHasKey('departments', $departmentsById[$tech->id]['users'][0]);
+
+        $this->assertSame('قسم الموارد البشرية', $departmentsById[$hr->id]['name']);
+        $this->assertFalse($departmentsById[$hr->id]['is_active']);
+        $this->assertSame(1, $departmentsById[$hr->id]['users_count']);
+        $this->assertSame([$hrUser->id], collect($departmentsById[$hr->id]['users'])->pluck('id')->all());
+
+        $this->assertSame('قسم التخطيط', $departmentsById[$empty->id]['name']);
+        $this->assertSame(0, $departmentsById[$empty->id]['users_count']);
+        $this->assertSame([], $departmentsById[$empty->id]['users']);
+    }
+
+    public function test_can_activate_department_only_or_with_associated_users(): void
+    {
+        // Option 1: Activate department ONLY without linked employees (activate_users = false)
+        $deptOnly = Department::factory()->inactive()->create(['name' => 'قسم العمليات']);
+        $empOnlyOne = User::factory()->active()->forDepartment($deptOnly, isActiveInDepartment: false)->create();
+        $empOnlyTwo = User::factory()->active()->forDepartment($deptOnly, isActiveInDepartment: false)->create();
+
+        $this->patchJson("/api/v1/departments/{$deptOnly->id}/activate", [
+            'activate_users' => false,
+        ])->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('message', 'تم تفعيل القسم بنجاح.')
+            ->assertJsonPath('data.is_active', true);
+
+        $this->assertTrue($deptOnly->fresh()->is_active);
+        $this->assertDatabaseHas('departments_users', [
+            'department_id' => $deptOnly->id,
+            'user_id' => $empOnlyOne->id,
+            'is_active' => false,
+        ]);
+        $this->assertDatabaseHas('departments_users', [
+            'department_id' => $deptOnly->id,
+            'user_id' => $empOnlyTwo->id,
+            'is_active' => false,
+        ]);
+
+        // Option 2: Activate department WITH its linked employees (activate_users = true)
+        $deptWithUsers = Department::factory()->inactive()->create(['name' => 'قسم الدعم الفني']);
+        $empWithOne = User::factory()->active()->forDepartment($deptWithUsers, isActiveInDepartment: false)->create();
+        $empWithTwo = User::factory()->active()->forDepartment($deptWithUsers, isActiveInDepartment: false)->create();
+
+        $this->patchJson("/api/v1/departments/{$deptWithUsers->id}/activate", [
+            'activate_users' => true,
+        ])->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('message', 'تم تفعيل القسم وتفعيل 2 موظف تابع له بنجاح.')
+            ->assertJsonPath('data.is_active', true);
+
+        $this->assertTrue($deptWithUsers->fresh()->is_active);
+        $this->assertDatabaseHas('departments_users', [
+            'department_id' => $deptWithUsers->id,
+            'user_id' => $empWithOne->id,
+            'is_active' => true,
+        ]);
+        $this->assertDatabaseHas('departments_users', [
+            'department_id' => $deptWithUsers->id,
+            'user_id' => $empWithTwo->id,
+            'is_active' => true,
+        ]);
+
+        // Empty department with activate_users = true activates department normally
+        $emptyInactiveDept = Department::factory()->inactive()->create(['name' => 'قسم فارغ']);
+        $this->patchJson("/api/v1/departments/{$emptyInactiveDept->id}/activate?activate_users=true")
+            ->assertOk()
+            ->assertJsonPath('message', 'تم تفعيل القسم بنجاح.')
+            ->assertJsonPath('data.is_active', true);
+
+        // Invalid boolean value -> 422
+        $anotherInactive = Department::factory()->inactive()->create(['name' => 'قسم آخر']);
+        $this->patchJson("/api/v1/departments/{$anotherInactive->id}/activate", [
+            'activate_users' => 'invalid',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors(['activate_users']);
     }
 }

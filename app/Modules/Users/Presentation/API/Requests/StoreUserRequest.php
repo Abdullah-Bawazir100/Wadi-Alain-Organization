@@ -30,9 +30,60 @@ class StoreUserRequest extends FormRequest
             $normalized['email'] = $trimmedEmail !== '' ? $trimmedEmail : null;
         }
 
+        if ($this->has('department_ids')) {
+            $parsedDepartments = $this->normalizeDepartmentIdsInput($this->input('department_ids'));
+
+            if ($parsedDepartments !== null) {
+                $normalized['department_ids'] = $parsedDepartments;
+            }
+        }
+
         if ($normalized !== []) {
             $this->merge($normalized);
         }
+    }
+
+    /**
+     * Normalize department_ids from JSON array, JSON-encoded string ("[1,2]"), comma-separated string ("1,2"), or single integer.
+     *
+     * @return array<int, mixed>|null
+     */
+    private function normalizeDepartmentIdsInput(mixed $raw): ?array
+    {
+        if (is_array($raw)) {
+            return $raw;
+        }
+
+        if (is_int($raw)) {
+            return [$raw];
+        }
+
+        if (! is_string($raw)) {
+            return null;
+        }
+
+        $trimmed = trim($raw);
+
+        if ($trimmed === '') {
+            return [];
+        }
+
+        if (str_starts_with($trimmed, '[') && str_ends_with($trimmed, ']')) {
+            $decoded = json_decode($trimmed, true);
+
+            if (json_last_error() === JSON_ERROR_NONE && is_array($decoded)) {
+                return $decoded;
+            }
+        }
+
+        if (preg_match('/^\d+(\s*,\s*\d+)*$/', $trimmed) === 1) {
+            return array_map(
+                static fn (string $part): int => (int) trim($part),
+                explode(',', $trimmed)
+            );
+        }
+
+        return null;
     }
 
     /**
@@ -50,11 +101,19 @@ class StoreUserRequest extends FormRequest
                 'unique:users,user_name',
             ],
             'email' => ['nullable', 'email', 'max:255', 'unique:users,email'],
+            'department_ids' => ['sometimes', 'nullable', 'array'],
+            'department_ids.*' => [
+                'integer',
+                'distinct',
+                Rule::exists('departments', 'id')->where('is_active', true),
+            ],
             'department_id' => [
+                'sometimes',
                 'nullable',
                 'integer',
                 Rule::exists('departments', 'id')->where('is_active', true),
             ],
+            'is_active' => ['sometimes', 'boolean'],
         ];
     }
 
@@ -77,8 +136,15 @@ class StoreUserRequest extends FormRequest
             'email.max' => 'البريد الإلكتروني يجب ألا يتجاوز 255 حرفا.',
             'email.unique' => 'البريد الإلكتروني مسجل بالفعل.',
 
+            'department_ids.array' => 'الأقسام المحددة يجب أن تكون على شكل مصفوفة.',
+            'department_ids.*.integer' => 'معرف القسم يجب أن يكون رقما صحيحا.',
+            'department_ids.*.distinct' => 'لا يمكن تكرار نفس القسم أكثر من مرة.',
+            'department_ids.*.exists' => 'أحد الأقسام المحددة غير موجود أو غير نشط.',
+
             'department_id.integer' => 'معرف القسم يجب أن يكون رقما صحيحا.',
             'department_id.exists' => 'القسم المحدد غير موجود أو غير نشط.',
+
+            'is_active.boolean' => 'حالة المستخدم يجب أن تكون نشط أو غير نشط.',
         ];
     }
 }

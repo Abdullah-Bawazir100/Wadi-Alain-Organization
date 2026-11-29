@@ -3,7 +3,6 @@
 namespace App\Modules\Departments\Infrastructure\Repositories;
 
 use App\Models\Department;
-use App\Models\User;
 use App\Modules\Departments\Application\DTOs\DepartmentFilterDTO;
 use App\Modules\Departments\Application\DTOs\DepartmentStatsDTO;
 use App\Modules\Departments\Domain\Repositories\DepartmentRepositoryInterface;
@@ -11,7 +10,6 @@ use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
-use Laravel\Sanctum\PersonalAccessToken;
 
 class DepartmentRepositoryImplementation implements DepartmentRepositoryInterface
 {
@@ -80,21 +78,20 @@ class DepartmentRepositoryImplementation implements DepartmentRepositoryInterfac
     {
         return DB::transaction(function () use ($department): array {
             $activeUserIds = $department->users()
-                ->where('is_active', true)
-                ->pluck('id')
+                ->wherePivot('is_active', true)
+                ->pluck('users.id')
                 ->all();
 
             $department->update(['is_active' => false]);
 
             if ($activeUserIds !== []) {
-                User::query()
-                    ->whereIn('id', $activeUserIds)
-                    ->update(['is_active' => false]);
-
-                PersonalAccessToken::query()
-                    ->where('tokenable_type', User::class)
-                    ->whereIn('tokenable_id', $activeUserIds)
-                    ->delete();
+                DB::table('departments_users')
+                    ->where('department_id', $department->id)
+                    ->whereIn('user_id', $activeUserIds)
+                    ->update([
+                        'is_active' => false,
+                        'updated_at' => now(),
+                    ]);
             }
 
             return [
@@ -106,12 +103,17 @@ class DepartmentRepositoryImplementation implements DepartmentRepositoryInterfac
 
     public function countActiveUsers(Department $department): int
     {
-        return $department->users()->where('is_active', true)->count();
+        return $department->users()->wherePivot('is_active', true)->count();
+    }
+
+    public function countInactiveUsers(Department $department): int
+    {
+        return $department->users()->wherePivot('is_active', false)->count();
     }
 
     public function hasUser(Department $department, int $userId): bool
     {
-        return $department->users()->where('id', $userId)->exists();
+        return $department->users()->where('users.id', $userId)->exists();
     }
 
     public function activate(Department $department): Department
@@ -119,6 +121,36 @@ class DepartmentRepositoryImplementation implements DepartmentRepositoryInterfac
         $department->update(['is_active' => true]);
 
         return $department->refresh();
+    }
+
+    /**
+     * @return array{department: Department, activated_users_count: int}
+     */
+    public function activateWithUsers(Department $department): array
+    {
+        return DB::transaction(function () use ($department): array {
+            $inactiveUserIds = $department->users()
+                ->wherePivot('is_active', false)
+                ->pluck('users.id')
+                ->all();
+
+            $department->update(['is_active' => true]);
+
+            if ($inactiveUserIds !== []) {
+                DB::table('departments_users')
+                    ->where('department_id', $department->id)
+                    ->whereIn('user_id', $inactiveUserIds)
+                    ->update([
+                        'is_active' => true,
+                        'updated_at' => now(),
+                    ]);
+            }
+
+            return [
+                'department' => $department->refresh(),
+                'activated_users_count' => count($inactiveUserIds),
+            ];
+        });
     }
 
     public function getStats(): DepartmentStatsDTO
@@ -145,6 +177,17 @@ class DepartmentRepositoryImplementation implements DepartmentRepositoryInterfac
             ->withCount('users')
             ->orderByDesc('users_count')
             ->orderBy('name')
+            ->get();
+    }
+
+    public function getAllWithUsers(): Collection
+    {
+        return Department::query()
+            ->with([
+                'users' => fn ($query) => $query->orderByDesc('users.id'),
+            ])
+            ->withCount('users')
+            ->latest('id')
             ->get();
     }
 }
