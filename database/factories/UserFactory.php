@@ -26,7 +26,6 @@ class UserFactory extends Factory
     public function definition(): array
     {
         return [
-            'department_id' => null,
             'name' => fake()->name(),
             'phone' => fake()->unique()->numerify('77#######'),
             'user_name' => fake()->unique()->userName(),
@@ -54,11 +53,13 @@ class UserFactory extends Factory
         ]);
     }
 
-    public function forDepartment(Department $department): static
+    public function forDepartment(Department $department, bool $isActiveInDepartment = true): static
     {
-        return $this->state(fn (array $attributes) => [
-            'department_id' => $department->id,
-        ]);
+        return $this->afterCreating(function (User $user) use ($department, $isActiveInDepartment): void {
+            $user->departments()->syncWithoutDetaching([
+                $department->id => ['is_active' => $isActiveInDepartment],
+            ]);
+        });
     }
 
     /**

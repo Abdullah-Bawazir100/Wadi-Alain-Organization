@@ -10,7 +10,7 @@ class DepartmentHasActiveUsersException extends DomainException
         public readonly int $activeUsersCount,
     ) {
         parent::__construct(
-            message: "هذا القسم يحتوي على {$activeUsersCount} موظف نشط. سيتم إيقاف القسم مع جميع الموظفين الذين داخله، يرجى التأكيد للمتابعة.",
+            message: "هذا القسم يحتوي على {$activeUsersCount} موظف نشط. سيتم إيقاف القسم وإيقاف هؤلاء الموظفين في هذا القسم فقط دون التأثير على باقي الأقسام، يرجى التأكيد للمتابعة.",
             code: 409
         );
     }

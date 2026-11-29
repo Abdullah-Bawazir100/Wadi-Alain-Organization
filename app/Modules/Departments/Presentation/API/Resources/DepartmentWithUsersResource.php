@@ -21,7 +21,12 @@ class DepartmentWithUsersResource extends JsonResource
             'users_count' => (int) ($this->users_count ?? ($this->relationLoaded('users') ? $this->users->count() : 0)),
             'users' => $this->whenLoaded(
                 'users',
-                fn (): array => UserResource::collection($this->users)->resolve($request)
+                fn (): array => $this->users->map(function ($user) use ($request): array {
+                    return [
+                        ...(new UserResource($user))->resolve($request),
+                        'is_active_in_department' => (bool) ($user->pivot?->is_active ?? true),
+                    ];
+                })->values()->all()
             ),
             'created_at' => $this->created_at?->toISOString(),
             'updated_at' => $this->updated_at?->toISOString(),

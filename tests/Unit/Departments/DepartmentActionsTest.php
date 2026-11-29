@@ -141,8 +141,9 @@ class DepartmentActionsTest extends TestCase
 
         $repository = Mockery::mock(DepartmentRepositoryInterface::class);
         $repository->shouldReceive('findById')->once()->with(6)->andReturn($department);
-        $repository->shouldReceive('countActiveUsers')->once()->with($department)->andReturn(2);
         $repository->shouldReceive('hasUser')->once()->with($department, 1)->andReturn(true);
+        $repository->shouldNotReceive('countActiveUsers');
+        $repository->shouldNotReceive('deactivateWithUsers');
 
         $logger = Mockery::mock(ActivityLoggerInterface::class);
         $logger->shouldNotReceive('record');

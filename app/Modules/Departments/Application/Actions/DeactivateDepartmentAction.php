@@ -37,13 +37,13 @@ class DeactivateDepartmentAction
             throw new DepartmentAlreadyDeactivatedException;
         }
 
+        if ($actorId !== null && $this->departmentRepository->hasUser($department, $actorId)) {
+            throw new CannotDeactivateOwnDepartmentException;
+        }
+
         $activeUsersCount = $this->departmentRepository->countActiveUsers($department);
 
         if ($activeUsersCount > 0) {
-            if ($actorId !== null && $this->departmentRepository->hasUser($department, $actorId)) {
-                throw new CannotDeactivateOwnDepartmentException;
-            }
-
             if (! $confirm) {
                 throw new DepartmentHasActiveUsersException($activeUsersCount);
             }
@@ -58,7 +58,7 @@ class DeactivateDepartmentAction
             $this->activityLogger->record(new RecordActivityDTO(
                 logName: 'departments',
                 event: ActivityEvent::DEACTIVATED->value,
-                description: "تم إيقاف القسم ({$deactivated->name}) مع إيقاف {$deactivatedUsersCount} موظف تابع له.",
+                description: "تم إيقاف القسم ({$deactivated->name}) مع إيقاف {$deactivatedUsersCount} موظف داخل هذا القسم.",
                 subject: $deactivated,
                 properties: [
                     'deactivated_users_count' => $deactivatedUsersCount,

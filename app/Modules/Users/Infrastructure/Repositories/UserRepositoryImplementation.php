@@ -8,28 +8,39 @@ use App\Modules\Users\Application\DTOs\UserStatsDTO;
 use App\Modules\Users\Domain\Repositories\UserRepositoryInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 
 class UserRepositoryImplementation implements UserRepositoryInterface
 {
     /**
      * @param  array<string, mixed>  $data
+     * @param  list<int>  $departmentIds
      */
-    public function create(array $data): User
+    public function create(array $data, array $departmentIds = []): User
     {
-        return User::create($data)->load('department');
+        return DB::transaction(function () use ($data, $departmentIds): User {
+            $user = User::create($data);
+
+            if ($departmentIds !== []) {
+                $pivotData = array_fill_keys($departmentIds, ['is_active' => true]);
+                $user->departments()->attach($pivotData);
+            }
+
+            return $user->load('departments');
+        });
     }
 
     public function findById(int $id): ?User
     {
         return User::query()
-            ->with('department')
+            ->with('departments')
             ->find($id);
     }
 
     public function paginate(UserFilterDTO $filter): LengthAwarePaginator
     {
         return User::query()
-            ->with('department')
+            ->with('departments')
             ->when(
                 $filter->status === UserFilterDTO::STATUS_ACTIVE,
                 fn (Builder $query) => $query->where('is_active', true)
@@ -40,7 +51,10 @@ class UserRepositoryImplementation implements UserRepositoryInterface
             )
             ->when(
                 $filter->departmentId !== null,
-                fn (Builder $query) => $query->where('department_id', $filter->departmentId)
+                fn (Builder $query) => $query->whereHas(
+                    'departments',
+                    fn (Builder $deptQuery) => $deptQuery->where('departments.id', $filter->departmentId)
+                )
             )
             ->when(
                 $filter->search !== null,
@@ -61,14 +75,34 @@ class UserRepositoryImplementation implements UserRepositoryInterface
 
     /**
      * @param  array<string, mixed>  $data
+     * @param  list<int>|null  $departmentIds
      */
-    public function update(User $user, array $data): User
+    public function update(User $user, array $data, ?array $departmentIds = null): User
     {
-        if ($data !== []) {
-            $user->update($data);
-        }
+        return DB::transaction(function () use ($user, $data, $departmentIds): User {
+            if ($data !== []) {
+                $user->update($data);
+            }
 
-        return $user->refresh()->load('department');
+            if ($departmentIds !== null) {
+                $existingPivotMap = $user->departments()
+                    ->pluck('departments_users.is_active', 'departments.id')
+                    ->all();
+
+                $syncPayload = [];
+                foreach ($departmentIds as $departmentId) {
+                    $syncPayload[$departmentId] = [
+                        'is_active' => array_key_exists($departmentId, $existingPivotMap)
+                            ? (bool) $existingPivotMap[$departmentId]
+                            : true,
+                    ];
+                }
+
+                $user->departments()->sync($syncPayload);
+            }
+
+            return $user->refresh()->load('departments');
+        });
     }
 
     public function deactivate(User $user): User
@@ -76,14 +110,14 @@ class UserRepositoryImplementation implements UserRepositoryInterface
         $user->update(['is_active' => false]);
         $user->tokens()->delete();
 
-        return $user->refresh()->load('department');
+        return $user->refresh()->load('departments');
     }
 
     public function activate(User $user): User
     {
         $user->update(['is_active' => true]);
 
-        return $user->refresh()->load('department');
+        return $user->refresh()->load('departments');
     }
 
     public function getStats(): UserStatsDTO

@@ -15,7 +15,6 @@ class AdminUserSeeder extends Seeder
         User::query()->firstOrCreate(
             ['user_name' => 'admin'],
             [
-                'department_id' => null,
                 'name' => 'مدير النظام',
                 'phone' => '770000000',
                 'email' => 'admin@wadialain.org',
