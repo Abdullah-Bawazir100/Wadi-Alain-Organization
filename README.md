@@ -256,3 +256,101 @@ php vendor/bin/pint --test
 - [ ] إضافة جدول وموديول **وثائق المستخدمين (`user_documents`)** بالتخزين الخاص الآمن.
 - [ ] بناء موديول **إعدادات النظام (`Settings`)** للتحكم الديناميكي من الواجهة الأمامية.
 - [ ] بناء موديول **الأرشيف (`Archive`)**.
+
+
+
+## Docker Development Environment
+
+This project uses Docker Compose to provide a consistent development environment for all developers.
+
+### Prerequisites
+
+Make sure the following tools are installed:
+
+- Docker Engine
+- Docker Compose (v2 or later)
+
+### 1. Build and Start Containers
+
+Build the Docker images and start all services:
+
+```bash
+docker compose -f docker-compose.dev.yml up -d --build
+```
+
+### 2. Check Running Containers
+
+```bash
+docker compose -f docker-compose.dev.yml ps
+```
+
+### 3. View Application Logs
+
+View logs from all services:
+
+```bash
+docker compose -f docker-compose.dev.yml logs -f
+```
+
+View logs for the Laravel application:
+
+```bash
+docker compose -f docker-compose.dev.yml logs -f app
+```
+
+### 4. Access Laravel Container
+
+Open a shell inside the application container:
+
+```bash
+docker compose -f docker-compose.dev.yml exec app sh
+```
+
+### 5. Run Laravel Artisan Commands
+
+Run Laravel Artisan commands inside the application container:
+
+```bash
+docker compose -f docker-compose.dev.yml exec app php artisan migrate
+```
+
+```bash
+docker compose -f docker-compose.dev.yml exec app php artisan db:seed
+```
+
+Clear Laravel caches:
+
+```bash
+docker compose -f docker-compose.dev.yml exec app php artisan optimize:clear
+```
+
+### 6. Access Development Services
+
+| Service | URL |
+|---|---|
+| Laravel Application | http://localhost:8080 |
+| phpMyAdmin | http://localhost:8081 |
+
+### 7. Stop Containers
+
+Stop and remove containers and the Compose network:
+
+```bash
+docker compose -f docker-compose.dev.yml down
+```
+
+### 8. Rebuild Containers
+
+Rebuild images after Dockerfile or dependency changes:
+
+```bash
+docker compose -f docker-compose.dev.yml up -d --build
+```
+### 9. Create Shared Docker Network
+
+To enable communication between the Frontend and Backend containers running in separate repositories, create a shared Docker network named `wadialain`:
+
+```bash
+docker network create wadialain
+
+**Note:** The `down` command does not remove named volumes by default, so database data is preserved.
