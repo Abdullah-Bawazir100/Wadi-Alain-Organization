@@ -1,0 +1,141 @@
+<?php
+
+namespace App\Modules\Identity\Domain\Enums;
+
+enum SystemPermission: string
+{
+    // Users Management
+    case USERS_VIEW = 'users.view';
+    case USERS_CREATE = 'users.create';
+    case USERS_UPDATE = 'users.update';
+    case USERS_ACTIVATE = 'users.activate';
+    case USERS_DEACTIVATE = 'users.deactivate';
+    case USERS_VIEW_STATS = 'users.view-stats';
+
+    // User Attachments Management
+    case USER_ATTACHMENTS_VIEW = 'user-attachments.view';
+    case USER_ATTACHMENTS_CREATE = 'user-attachments.create';
+    case USER_ATTACHMENTS_UPDATE = 'user-attachments.update';
+    case USER_ATTACHMENTS_DELETE = 'user-attachments.delete';
+
+    // Departments Management
+    case DEPARTMENTS_VIEW = 'departments.view';
+    case DEPARTMENTS_CREATE = 'departments.create';
+    case DEPARTMENTS_UPDATE = 'departments.update';
+    case DEPARTMENTS_ACTIVATE = 'departments.activate';
+    case DEPARTMENTS_DEACTIVATE = 'departments.deactivate';
+    case DEPARTMENTS_VIEW_STATS = 'departments.view-stats';
+
+    // Activity Logs
+    case ACTIVITY_LOGS_VIEW = 'activity-logs.view';
+    case ACTIVITY_LOGS_VIEW_STATS = 'activity-logs.view-stats';
+
+    // Roles & Permissions Management
+    case ROLES_VIEW = 'roles.view';
+    case ROLES_CREATE = 'roles.create';
+    case ROLES_UPDATE = 'roles.update';
+    case ROLES_DELETE = 'roles.delete';
+    case USERS_ASSIGN_ROLES = 'users.assign-roles';
+
+    public const GUARD = 'sanctum';
+
+    public function group(): string
+    {
+        return match ($this) {
+            self::USERS_VIEW,
+            self::USERS_CREATE,
+            self::USERS_UPDATE,
+            self::USERS_ACTIVATE,
+            self::USERS_DEACTIVATE,
+            self::USERS_VIEW_STATS => 'users',
+
+            self::USER_ATTACHMENTS_VIEW,
+            self::USER_ATTACHMENTS_CREATE,
+            self::USER_ATTACHMENTS_UPDATE,
+            self::USER_ATTACHMENTS_DELETE => 'user_attachments',
+
+            self::DEPARTMENTS_VIEW,
+            self::DEPARTMENTS_CREATE,
+            self::DEPARTMENTS_UPDATE,
+            self::DEPARTMENTS_ACTIVATE,
+            self::DEPARTMENTS_DEACTIVATE,
+            self::DEPARTMENTS_VIEW_STATS => 'departments',
+
+            self::ACTIVITY_LOGS_VIEW,
+            self::ACTIVITY_LOGS_VIEW_STATS => 'activity_logs',
+
+            self::ROLES_VIEW,
+            self::ROLES_CREATE,
+            self::ROLES_UPDATE,
+            self::ROLES_DELETE,
+            self::USERS_ASSIGN_ROLES => 'roles',
+        };
+    }
+
+    public function label(): string
+    {
+        return match ($this) {
+            self::USERS_VIEW => 'عرض المستخدمين',
+            self::USERS_CREATE => 'إضافة مستخدم',
+            self::USERS_UPDATE => 'تعديل مستخدم',
+            self::USERS_ACTIVATE => 'تفعيل مستخدم',
+            self::USERS_DEACTIVATE => 'إيقاف مستخدم',
+            self::USERS_VIEW_STATS => 'عرض إحصائيات المستخدمين',
+
+            self::USER_ATTACHMENTS_VIEW => 'عرض المرفقات',
+            self::USER_ATTACHMENTS_CREATE => 'إضافة مرفق',
+            self::USER_ATTACHMENTS_UPDATE => 'تعديل مرفق',
+            self::USER_ATTACHMENTS_DELETE => 'حذف مرفق',
+
+            self::DEPARTMENTS_VIEW => 'عرض الأقسام',
+            self::DEPARTMENTS_CREATE => 'إضافة قسم',
+            self::DEPARTMENTS_UPDATE => 'تعديل قسم',
+            self::DEPARTMENTS_ACTIVATE => 'تفعيل قسم',
+            self::DEPARTMENTS_DEACTIVATE => 'إيقاف قسم',
+            self::DEPARTMENTS_VIEW_STATS => 'عرض إحصائيات الأقسام',
+
+            self::ACTIVITY_LOGS_VIEW => 'عرض سجل النشاط',
+            self::ACTIVITY_LOGS_VIEW_STATS => 'عرض إحصائيات سجل النشاط',
+
+            self::ROLES_VIEW => 'عرض الأدوار والصلاحيات',
+            self::ROLES_CREATE => 'إضافة دور',
+            self::ROLES_UPDATE => 'تعديل دور',
+            self::ROLES_DELETE => 'حذف دور',
+            self::USERS_ASSIGN_ROLES => 'إسناد الأدوار للمستخدمين',
+        };
+    }
+
+    public static function groupLabel(string $group): string
+    {
+        return match ($group) {
+            'users' => 'إدارة المستخدمين',
+            'user_attachments' => 'إدارة مرفقات المستخدمين',
+            'departments' => 'إدارة الأقسام',
+            'activity_logs' => 'سجل النشاط',
+            'roles' => 'إدارة الأدوار والصلاحيات',
+            default => $group,
+        };
+    }
+
+    /**
+     * @return list<string>
+     */
+    public static function groupOrder(): array
+    {
+        return [
+            'users',
+            'user_attachments',
+            'departments',
+            'activity_logs',
+            'roles',
+        ];
+    }
+
+    /**
+     * @return list<string>
+     */
+    public static function values(): array
+    {
+        return array_map(static fn (self $case): string => $case->value, self::cases());
+    }
+}

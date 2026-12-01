@@ -9,12 +9,14 @@ final readonly class UpdateUserDTO
     /**
      * @param  array<string, mixed>  $attributes
      * @param  list<int>|null  $departmentIds
+     * @param  list<int>|null  $roleIds
      */
     private function __construct(
         private array $attributes,
         public ?array $departmentIds = null,
         public ?UploadedFile $image = null,
         public bool $removeImage = false,
+        public ?array $roleIds = null,
     ) {}
 
     /**
@@ -24,6 +26,7 @@ final readonly class UpdateUserDTO
     {
         $attributes = [];
         $departmentIds = null;
+        $roleIds = null;
 
         if (array_key_exists('name', $data)) {
             $attributes['name'] = trim((string) $data['name']);
@@ -50,6 +53,12 @@ final readonly class UpdateUserDTO
                 : [];
         }
 
+        if (array_key_exists('role_ids', $data)) {
+            $roleIds = is_array($data['role_ids'])
+                ? array_values(array_unique(array_map('intval', $data['role_ids'])))
+                : [];
+        }
+
         $image = ($data['image'] ?? null) instanceof UploadedFile ? $data['image'] : null;
         $removeImage = false;
 
@@ -61,7 +70,7 @@ final readonly class UpdateUserDTO
             }
         }
 
-        return new self($attributes, $departmentIds, $image, $removeImage);
+        return new self($attributes, $departmentIds, $image, $removeImage, $roleIds);
     }
 
     /**
@@ -77,6 +86,7 @@ final readonly class UpdateUserDTO
         return $this->attributes === []
             && $this->departmentIds === null
             && $this->image === null
-            && ! $this->removeImage;
+            && ! $this->removeImage
+            && $this->roleIds === null;
     }
 }

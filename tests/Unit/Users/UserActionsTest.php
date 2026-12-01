@@ -74,7 +74,7 @@ class UserActionsTest extends TestCase
                 'name' => 'جديد',
                 'phone' => '772222222',
                 'user_name' => '772222222',
-            ], null)
+            ], null, null)
             ->andReturn($updated);
 
         $fileStorage = Mockery::mock(FileStorageInterface::class);

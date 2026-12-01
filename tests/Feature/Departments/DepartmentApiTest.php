@@ -19,11 +19,7 @@ class DepartmentApiTest extends TestCase
     {
         parent::setUp();
 
-        $this->authUser = User::withoutEvents(
-            fn () => User::factory()->create(['must_change_password' => false])
-        );
-
-        Sanctum::actingAs($this->authUser, ['*']);
+        $this->authUser = $this->actingAsSuperAdmin();
     }
 
     public function test_can_list_active_departments_with_pagination(): void

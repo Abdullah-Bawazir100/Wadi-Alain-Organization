@@ -26,11 +26,7 @@ class ResponseCacheTest extends TestCase
 
         ResponseCache::clear();
 
-        $this->authUser = User::withoutEvents(
-            fn () => User::factory()->create(['must_change_password' => false])
-        );
-
-        Sanctum::actingAs($this->authUser, ['*']);
+        $this->authUser = $this->actingAsSuperAdmin();
     }
 
     public function test_departments_get_endpoint_is_cached_even_for_ajax_and_invalidated_on_write(): void

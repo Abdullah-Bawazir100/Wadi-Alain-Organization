@@ -2,6 +2,7 @@
 
 use App\Modules\Auth\Presentation\API\Middleware\EnsurePasswordChanged;
 use App\Shared\Exceptions\DomainException;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -9,6 +10,10 @@ use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Exceptions\ThrottleRequestsException;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Exceptions\InvalidSignatureException;
+use Spatie\Permission\Exceptions\UnauthorizedException;
+use Spatie\Permission\Middleware\PermissionMiddleware;
+use Spatie\Permission\Middleware\RoleMiddleware;
+use Spatie\Permission\Middleware\RoleOrPermissionMiddleware;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -20,6 +25,9 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->alias([
             'password.changed' => EnsurePasswordChanged::class,
+            'role' => RoleMiddleware::class,
+            'permission' => PermissionMiddleware::class,
+            'role_or_permission' => RoleOrPermissionMiddleware::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
@@ -53,6 +61,20 @@ return Application::configure(basePath: dirname(__DIR__))
                     'success' => false,
                     'message' => 'رابط الملف غير صالح أو تم التلاعب به.',
                     'errors' => null,
+                ], 403);
+            }
+
+            return null;
+        });
+
+        $exceptions->render(function (UnauthorizedException|AuthorizationException $exception, Request $request) {
+            if ($request->expectsJson() || $request->is('api/*')) {
+                return response()->json([
+                    'success' => false,
+                    'message' => 'ليس لديك الصلاحية لتنفيذ هذا الإجراء.',
+                    'errors' => [
+                        'code' => 'FORBIDDEN',
+                    ],
                 ], 403);
             }
 

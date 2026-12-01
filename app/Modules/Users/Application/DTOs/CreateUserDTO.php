@@ -8,6 +8,7 @@ final readonly class CreateUserDTO
 {
     /**
      * @param  list<int>  $departmentIds
+     * @param  list<int>  $roleIds
      */
     public function __construct(
         public string $name,
@@ -16,6 +17,7 @@ final readonly class CreateUserDTO
         public array $departmentIds = [],
         public bool $isActive = true,
         public ?UploadedFile $image = null,
+        public array $roleIds = [],
     ) {}
 
     /**
@@ -31,6 +33,10 @@ final readonly class CreateUserDTO
             $departmentIds = [(int) $data['department_id']];
         }
 
+        $roleIds = isset($data['role_ids']) && is_array($data['role_ids'])
+            ? array_values(array_unique(array_map('intval', $data['role_ids'])))
+            : [];
+
         return new self(
             name: trim((string) $data['name']),
             phone: trim((string) $data['phone']),
@@ -40,6 +46,7 @@ final readonly class CreateUserDTO
             departmentIds: $departmentIds,
             isActive: (bool) ($data['is_active'] ?? true),
             image: ($data['image'] ?? null) instanceof UploadedFile ? $data['image'] : null,
+            roleIds: $roleIds,
         );
     }
 

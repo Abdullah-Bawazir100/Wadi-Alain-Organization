@@ -42,7 +42,7 @@ class CreateUserActionTest extends TestCase
         $repository = Mockery::mock(UserRepositoryInterface::class);
         $repository->shouldReceive('create')
             ->once()
-            ->with($dto->toArray('Ab12Cd34Ef'), [2, 4])
+            ->with($dto->toArray('Ab12Cd34Ef'), [2, 4], [])
             ->andReturn($user);
 
         $action = new CreateUserAction($repository, $generator, $fileStorage);

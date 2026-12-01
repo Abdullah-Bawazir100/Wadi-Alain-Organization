@@ -3,8 +3,11 @@
 namespace Database\Seeders;
 
 use App\Models\User;
+use App\Modules\Identity\Domain\Enums\SystemPermission;
+use App\Modules\Identity\Domain\Enums\SystemRole;
 use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
+use Spatie\Permission\Models\Role;
 
 class AdminUserSeeder extends Seeder
 {
@@ -12,7 +15,11 @@ class AdminUserSeeder extends Seeder
 
     public function run(): void
     {
-        User::query()->firstOrCreate(
+        if (! Role::query()->where('name', SystemRole::SUPER_ADMIN->value)->where('guard_name', SystemPermission::GUARD)->exists()) {
+            $this->call(RolesAndPermissionsSeeder::class);
+        }
+
+        $admin = User::query()->firstOrCreate(
             ['user_name' => 'admin'],
             [
                 'name' => 'مدير النظام',
@@ -24,5 +31,9 @@ class AdminUserSeeder extends Seeder
                 'email_verified_at' => now(),
             ]
         );
+
+        if (! $admin->hasRole(SystemRole::SUPER_ADMIN->value)) {
+            $admin->assignRole(SystemRole::SUPER_ADMIN->value);
+        }
     }
 }

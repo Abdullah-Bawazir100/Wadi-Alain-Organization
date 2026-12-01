@@ -1,0 +1,58 @@
+<?php
+
+namespace App\Modules\Identity\Application\Actions;
+
+use App\Modules\Identity\Domain\Enums\SystemRole;
+use App\Modules\Identity\Domain\Exceptions\ProtectedRoleException;
+use App\Modules\Identity\Domain\Exceptions\RoleHasAssignedUsersException;
+use App\Modules\Identity\Domain\Exceptions\RoleNotFoundException;
+use App\Modules\Identity\Domain\Repositories\RoleRepositoryInterface;
+use App\Shared\ActivityLog\Contracts\ActivityLoggerInterface;
+use App\Shared\ActivityLog\DTOs\RecordActivityDTO;
+use App\Shared\ActivityLog\Enums\ActivityEvent;
+
+class DeleteRoleAction
+{
+    public function __construct(
+        private readonly RoleRepositoryInterface $roleRepository,
+        private readonly ActivityLoggerInterface $activityLogger,
+    ) {}
+
+    /**
+     * @throws RoleNotFoundException
+     * @throws ProtectedRoleException
+     * @throws RoleHasAssignedUsersException
+     */
+    public function execute(int $id): void
+    {
+        $role = $this->roleRepository->findById($id);
+
+        if (! $role) {
+            throw new RoleNotFoundException;
+        }
+
+        if ($role->is_system || $role->name === SystemRole::SUPER_ADMIN->value) {
+            throw new ProtectedRoleException;
+        }
+
+        $usersCount = $this->roleRepository->countUsers($role);
+
+        if ($usersCount > 0) {
+            throw new RoleHasAssignedUsersException($usersCount);
+        }
+
+        $displayName = $role->label ?: $role->name;
+
+        $this->roleRepository->delete($role);
+
+        $this->activityLogger->record(new RecordActivityDTO(
+            logName: 'roles',
+            event: ActivityEvent::DELETED->value,
+            description: "تم حذف الدور ({$displayName}).",
+            properties: [
+                'role_id' => $role->id,
+                'role_name' => $role->name,
+            ],
+        ));
+    }
+}

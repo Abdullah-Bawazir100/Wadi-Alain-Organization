@@ -12,8 +12,9 @@ interface UserRepositoryInterface
     /**
      * @param  array<string, mixed>  $data
      * @param  list<int>  $departmentIds
+     * @param  list<int>  $roleIds
      */
-    public function create(array $data, array $departmentIds = []): User;
+    public function create(array $data, array $departmentIds = [], array $roleIds = []): User;
 
     public function findById(int $id): ?User;
 
@@ -22,8 +23,9 @@ interface UserRepositoryInterface
     /**
      * @param  array<string, mixed>  $data
      * @param  list<int>|null  $departmentIds
+     * @param  list<int>|null  $roleIds
      */
-    public function update(User $user, array $data, ?array $departmentIds = null): User;
+    public function update(User $user, array $data, ?array $departmentIds = null, ?array $roleIds = null): User;
 
     public function deactivate(User $user): User;
 

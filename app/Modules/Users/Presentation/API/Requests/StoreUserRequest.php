@@ -2,6 +2,7 @@
 
 namespace App\Modules\Users\Presentation\API\Requests;
 
+use App\Modules\Identity\Domain\Enums\SystemPermission;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -10,6 +11,10 @@ class StoreUserRequest extends FormRequest
 {
     public function authorize(): bool
     {
+        if ($this->has('role_ids') && ! $this->user()?->can(SystemPermission::USERS_ASSIGN_ROLES->value)) {
+            return false;
+        }
+
         return true;
     }
 
@@ -35,6 +40,14 @@ class StoreUserRequest extends FormRequest
 
             if ($parsedDepartments !== null) {
                 $normalized['department_ids'] = $parsedDepartments;
+            }
+        }
+
+        if ($this->has('role_ids')) {
+            $parsedRoles = $this->normalizeDepartmentIdsInput($this->input('role_ids'));
+
+            if ($parsedRoles !== null) {
+                $normalized['role_ids'] = $parsedRoles;
             }
         }
 
@@ -118,6 +131,12 @@ class StoreUserRequest extends FormRequest
                 'integer',
                 Rule::exists('departments', 'id')->where('is_active', true),
             ],
+            'role_ids' => ['sometimes', 'nullable', 'array'],
+            'role_ids.*' => [
+                'integer',
+                'distinct',
+                Rule::exists('roles', 'id')->where('guard_name', SystemPermission::GUARD),
+            ],
             'is_active' => ['sometimes', 'boolean'],
         ];
     }
@@ -152,6 +171,11 @@ class StoreUserRequest extends FormRequest
 
             'department_id.integer' => 'معرف القسم يجب أن يكون رقما صحيحا.',
             'department_id.exists' => 'القسم المحدد غير موجود أو غير نشط.',
+
+            'role_ids.array' => 'الأدوار المحددة يجب أن تكون على شكل مصفوفة.',
+            'role_ids.*.integer' => 'معرف الدور يجب أن يكون رقما صحيحا.',
+            'role_ids.*.distinct' => 'لا يمكن تكرار نفس الدور أكثر من مرة.',
+            'role_ids.*.exists' => 'أحد الأدوار المحددة غير موجود.',
 
             'is_active.boolean' => 'حالة المستخدم يجب أن تكون نشط أو غير نشط.',
         ];

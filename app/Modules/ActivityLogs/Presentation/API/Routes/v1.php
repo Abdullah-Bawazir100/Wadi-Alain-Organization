@@ -3,22 +3,23 @@
 use App\Modules\ActivityLogs\Presentation\API\Controllers\ActivityLogController;
 use App\Modules\ActivityLogs\Presentation\API\Controllers\ActivityLogStatsController;
 use App\Modules\ActivityLogs\Presentation\API\Controllers\WeeklyActivityLogStatsController;
+use App\Modules\Identity\Domain\Enums\SystemPermission;
 use Illuminate\Support\Facades\Route;
 use Spatie\ResponseCache\Middlewares\CacheResponse;
 
 Route::middleware(['auth:sanctum', 'password.changed'])->group(function () {
     Route::get('activity-logs/stats/weekly', WeeklyActivityLogStatsController::class)
-        ->middleware(CacheResponse::for(lifetime: 120));
+        ->middleware(['permission:'.SystemPermission::ACTIVITY_LOGS_VIEW_STATS->value, CacheResponse::for(lifetime: 120)]);
     Route::get('activity-logs/stats', ActivityLogStatsController::class)
-        ->middleware(CacheResponse::for(lifetime: 120));
+        ->middleware(['permission:'.SystemPermission::ACTIVITY_LOGS_VIEW_STATS->value, CacheResponse::for(lifetime: 120)]);
     Route::get('activity-logs/weeks/{week}', [ActivityLogController::class, 'byWeek'])
-        ->middleware(CacheResponse::for(lifetime: 120));
+        ->middleware(['permission:'.SystemPermission::ACTIVITY_LOGS_VIEW->value, CacheResponse::for(lifetime: 120)]);
     Route::get('activity-logs/subject/{module}/{subjectId}', [ActivityLogController::class, 'forSubject'])
         ->whereNumber('subjectId')
-        ->middleware(CacheResponse::for(lifetime: 30));
+        ->middleware(['permission:'.SystemPermission::ACTIVITY_LOGS_VIEW->value, CacheResponse::for(lifetime: 30)]);
     Route::get('activity-logs', [ActivityLogController::class, 'index'])
-        ->middleware(CacheResponse::for(lifetime: 30));
+        ->middleware(['permission:'.SystemPermission::ACTIVITY_LOGS_VIEW->value, CacheResponse::for(lifetime: 30)]);
     Route::get('activity-logs/{activityLog}', [ActivityLogController::class, 'show'])
         ->whereNumber('activityLog')
-        ->middleware(CacheResponse::for(lifetime: 600));
+        ->middleware(['permission:'.SystemPermission::ACTIVITY_LOGS_VIEW->value, CacheResponse::for(lifetime: 600)]);
 });
