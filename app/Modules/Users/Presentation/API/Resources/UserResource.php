@@ -4,6 +4,7 @@ namespace App\Modules\Users\Presentation\API\Resources;
 
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Facades\URL;
 
 class UserResource extends JsonResource
 {
@@ -18,6 +19,12 @@ class UserResource extends JsonResource
             'phone' => $this->phone,
             'user_name' => $this->user_name,
             'email' => $this->email,
+            'image' => is_string($this->image) && $this->image !== ''
+                ? URL::signedRoute('users.image', [
+                    'user' => $this->id,
+                    'v' => $this->updated_at?->getTimestamp() ?? 0,
+                ])
+                : null,
             'is_active' => (bool) $this->is_active,
             'must_change_password' => (bool) $this->must_change_password,
             'departments' => $this->whenLoaded(

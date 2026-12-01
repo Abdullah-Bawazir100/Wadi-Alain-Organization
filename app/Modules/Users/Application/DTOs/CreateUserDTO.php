@@ -2,6 +2,8 @@
 
 namespace App\Modules\Users\Application\DTOs;
 
+use Illuminate\Http\UploadedFile;
+
 final readonly class CreateUserDTO
 {
     /**
@@ -13,6 +15,7 @@ final readonly class CreateUserDTO
         public ?string $email = null,
         public array $departmentIds = [],
         public bool $isActive = true,
+        public ?UploadedFile $image = null,
     ) {}
 
     /**
@@ -36,19 +39,21 @@ final readonly class CreateUserDTO
                 : null,
             departmentIds: $departmentIds,
             isActive: (bool) ($data['is_active'] ?? true),
+            image: ($data['image'] ?? null) instanceof UploadedFile ? $data['image'] : null,
         );
     }
 
     /**
      * @return array<string, mixed>
      */
-    public function toArray(string $defaultPassword): array
+    public function toArray(string $defaultPassword, ?string $imagePath = null): array
     {
         return [
             'name' => $this->name,
             'phone' => $this->phone,
             'user_name' => $this->phone,
             'email' => $this->email,
+            'image' => $imagePath,
             'password' => $defaultPassword,
             'is_active' => $this->isActive,
             'must_change_password' => true,

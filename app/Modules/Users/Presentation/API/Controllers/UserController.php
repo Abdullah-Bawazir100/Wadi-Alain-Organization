@@ -8,6 +8,7 @@ use App\Modules\Users\Application\Actions\CreateUserAction;
 use App\Modules\Users\Application\Actions\DeactivateUserAction;
 use App\Modules\Users\Application\Actions\FindUserByIdAction;
 use App\Modules\Users\Application\Actions\GetUsersAction;
+use App\Modules\Users\Application\Actions\ServeUserImageAction;
 use App\Modules\Users\Application\Actions\UpdateUserAction;
 use App\Modules\Users\Application\DTOs\CreateUserDTO;
 use App\Modules\Users\Application\DTOs\UpdateUserDTO;
@@ -19,6 +20,7 @@ use App\Modules\Users\Presentation\API\Resources\UserResource;
 use App\Shared\Traits\ApiResponseTrait;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class UserController extends Controller
 {
@@ -31,6 +33,7 @@ class UserController extends Controller
         private readonly UpdateUserAction $updateUserAction,
         private readonly DeactivateUserAction $deactivateUserAction,
         private readonly ActivateUserAction $activateUserAction,
+        private readonly ServeUserImageAction $serveUserImageAction,
     ) {}
 
     public function index(IndexUserRequest $request): JsonResponse
@@ -87,6 +90,11 @@ class UserController extends Controller
             message: 'تم جلب بيانات المستخدم بنجاح.',
             statusCode: 200
         );
+    }
+
+    public function image(int $user): StreamedResponse
+    {
+        return $this->serveUserImageAction->execute($user);
     }
 
     public function store(StoreUserRequest $request): JsonResponse

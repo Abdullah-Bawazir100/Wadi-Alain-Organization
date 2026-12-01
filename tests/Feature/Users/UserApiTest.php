@@ -6,7 +6,9 @@ use App\Models\Department;
 use App\Models\User;
 use Database\Seeders\AdminUserSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
 use Spatie\Activitylog\Models\Activity;
 use Tests\TestCase;
@@ -624,5 +626,82 @@ class UserApiTest extends TestCase
         $this->patchJson("/api/v1/users/{$standalone->id}/activate")
             ->assertOk()
             ->assertJsonPath('data.is_active', true);
+    }
+
+    public function test_can_upload_serve_replace_and_clear_user_image_while_rejecting_non_image_files(): void
+    {
+        Storage::fake('local');
+        config()->set('filesystems.attachments_disk', 'local');
+
+        // 1. Non-image file (e.g., PDF) in image field is strictly rejected -> 422
+        $this->post('/api/v1/users', [
+            'name' => 'مستخدم بملف غير صورة',
+            'phone' => '770000090',
+            'image' => UploadedFile::fake()->create('cv.pdf', 100, 'application/pdf'),
+        ], ['Accept' => 'application/json'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['image']);
+
+        // 2. Creating user without image -> image is null
+        $noImageResponse = $this->postJson('/api/v1/users', [
+            'name' => 'مستخدم بدون صورة',
+            'phone' => '770000091',
+        ]);
+        $noImageResponse->assertCreated()
+            ->assertJsonPath('data.user.image', null);
+
+        // 3. Creating user WITH valid image -> stores image and returns signed URL
+        $createWithImage = $this->post('/api/v1/users', [
+            'name' => 'مستخدم بصورة شخصية',
+            'phone' => '770000092',
+            'image' => UploadedFile::fake()->image('avatar.png', 300, 300),
+        ], ['Accept' => 'application/json']);
+
+        $createWithImage->assertCreated();
+        $userId = $createWithImage->json('data.user.id');
+        $imageUrl = $createWithImage->json('data.user.image');
+
+        $this->assertIsString($imageUrl);
+        $this->assertStringContainsString("/api/v1/users/{$userId}/image", $imageUrl);
+        $this->assertStringContainsString('signature=', $imageUrl);
+
+        $user = User::findOrFail($userId);
+        $firstImagePath = $user->image;
+        $this->assertNotNull($firstImagePath);
+        Storage::disk('local')->assertExists($firstImagePath);
+
+        // Signed URL serves the image inline in browser without Bearer token
+        auth()->forgetGuards();
+        $this->get($imageUrl)->assertOk();
+
+        // Unsigned URL is rejected -> 403
+        $this->getJson("/api/v1/users/{$userId}/image")->assertForbidden();
+
+        // Re-authenticate as admin
+        Sanctum::actingAs($this->admin, ['*']);
+
+        // 4. Replacing user image deletes old image file and stores new one
+        $replaceResponse = $this->post("/api/v1/users/{$userId}", [
+            '_method' => 'PATCH',
+            'image' => UploadedFile::fake()->image('new-avatar.jpg', 400, 400),
+        ], ['Accept' => 'application/json']);
+
+        $replaceResponse->assertOk();
+        $secondImagePath = $user->fresh()->image;
+        $this->assertNotNull($secondImagePath);
+        $this->assertNotSame($firstImagePath, $secondImagePath);
+        Storage::disk('local')->assertMissing($firstImagePath);
+        Storage::disk('local')->assertExists($secondImagePath);
+
+        // 5. Clearing user image back to null removes file from storage and sets image = null
+        $clearResponse = $this->patchJson("/api/v1/users/{$userId}", [
+            'image' => null,
+        ]);
+
+        $clearResponse->assertOk()
+            ->assertJsonPath('data.image', null);
+
+        $this->assertNull($user->fresh()->image);
+        Storage::disk('local')->assertMissing($secondImagePath);
     }
 }

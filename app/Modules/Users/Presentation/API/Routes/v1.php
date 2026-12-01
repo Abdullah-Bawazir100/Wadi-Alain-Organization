@@ -7,6 +7,11 @@ use Illuminate\Support\Facades\Route;
 use Spatie\ResponseCache\Middlewares\CacheResponse;
 
 // Signed file serving endpoint (works directly in browser without Bearer token; supports &download=1)
+Route::get('users/{user}/image', [UserController::class, 'image'])
+    ->middleware('signed')
+    ->whereNumber('user')
+    ->name('users.image');
+
 Route::get('users/{user}/attachments/{attachment}/file', [UserAttachmentController::class, 'file'])
     ->middleware('signed:download')
     ->whereNumber(['user', 'attachment'])

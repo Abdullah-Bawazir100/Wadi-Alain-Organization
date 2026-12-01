@@ -32,6 +32,7 @@ class UserFactory extends Factory
             'is_active' => true,
             'must_change_password' => true,
             'email' => fake()->unique()->safeEmail(),
+            'image' => null,
             'email_verified_at' => now(),
             'last_login_at' => null,
             'password' => static::$password ??= Hash::make('password'),
