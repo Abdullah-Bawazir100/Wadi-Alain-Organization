@@ -63,7 +63,8 @@ class UserApiTest extends TestCase
 
         $temporaryPassword = $response->json('data.temporary_password');
         $this->assertIsString($temporaryPassword);
-        $this->assertSame(10, strlen($temporaryPassword));
+        $this->assertSame(6, strlen($temporaryPassword));
+        $this->assertMatchesRegularExpression('/^[a-z0-9]{6}$/', $temporaryPassword);
 
         $user = User::query()->where('phone', '771234567')->firstOrFail();
         $this->assertSame('771234567', $user->user_name);
@@ -677,8 +678,9 @@ class UserApiTest extends TestCase
         // Unsigned URL is rejected -> 403
         $this->getJson("/api/v1/users/{$userId}/image")->assertForbidden();
 
-        // Re-authenticate as admin
+        // Re-authenticate as admin -> direct GET without signature ALSO works when authenticated via Bearer token!
         Sanctum::actingAs($this->admin, ['*']);
+        $this->get("/api/v1/users/{$userId}/image")->assertOk();
 
         // 4. Replacing user image deletes old image file and stores new one
         $replaceResponse = $this->post("/api/v1/users/{$userId}", [

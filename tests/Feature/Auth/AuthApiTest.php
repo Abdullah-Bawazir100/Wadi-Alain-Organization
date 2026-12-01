@@ -84,7 +84,7 @@ class AuthApiTest extends TestCase
             ])->assertUnprocessable()
             ->assertJsonValidationErrors(['email']);
 
-        // 4c. Cannot reuse the same temporary password as new password
+        // 4c. Short 6-character temporary password cannot be used as new password (< 8 chars)
         $this->withToken($restrictedToken)
             ->postJson('/api/v1/auth/change-password', [
                 'current_password' => $temporaryPassword,
@@ -92,7 +92,7 @@ class AuthApiTest extends TestCase
                 'new_password_confirmation' => $temporaryPassword,
                 'email' => 'Ahmed@Gmail.com',
             ])->assertUnprocessable()
-            ->assertJsonPath('success', false);
+            ->assertJsonValidationErrors(['new_password']);
 
         // 5. Change password + add valid trusted email -> revokes restricted token & issues full-access token
         $changeResponse = $this->withToken($restrictedToken)
@@ -224,6 +224,14 @@ class AuthApiTest extends TestCase
         ]);
 
         $token = $user->createToken('web', ['*'])->plainTextToken;
+
+        $this->withToken($token)
+            ->postJson('/api/v1/auth/change-password', [
+                'current_password' => 'OldPass123',
+                'new_password' => 'OldPass123',
+                'new_password_confirmation' => 'OldPass123',
+            ])->assertUnprocessable()
+            ->assertJsonPath('success', false);
 
         $this->withToken($token)
             ->postJson('/api/v1/auth/change-password', [

@@ -3,12 +3,13 @@
 use App\Modules\Users\Presentation\API\Controllers\UserAttachmentController;
 use App\Modules\Users\Presentation\API\Controllers\UserController;
 use App\Modules\Users\Presentation\API\Controllers\UserStatsController;
+use App\Modules\Users\Presentation\API\Middleware\AuthorizeUserImageAccess;
 use Illuminate\Support\Facades\Route;
 use Spatie\ResponseCache\Middlewares\CacheResponse;
 
-// Signed file serving endpoint (works directly in browser without Bearer token; supports &download=1)
+// Signed or Bearer-authenticated user image endpoint
 Route::get('users/{user}/image', [UserController::class, 'image'])
-    ->middleware('signed')
+    ->middleware(AuthorizeUserImageAccess::class)
     ->whereNumber('user')
     ->name('users.image');
 
