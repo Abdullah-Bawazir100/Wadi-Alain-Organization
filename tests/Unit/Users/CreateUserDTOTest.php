@@ -3,6 +3,7 @@
 namespace Tests\Unit\Users;
 
 use App\Modules\Users\Application\DTOs\CreateUserDTO;
+use Illuminate\Http\UploadedFile;
 use PHPUnit\Framework\TestCase;
 
 class CreateUserDTOTest extends TestCase
@@ -20,6 +21,7 @@ class CreateUserDTOTest extends TestCase
         $this->assertSame('771234567', $dto->phone);
         $this->assertSame('ahmed@example.com', $dto->email);
         $this->assertSame([3, 5], $dto->departmentIds);
+        $this->assertNull($dto->image);
         $this->assertTrue($dto->isActive);
 
         $this->assertSame([
@@ -27,24 +29,29 @@ class CreateUserDTOTest extends TestCase
             'phone' => '771234567',
             'user_name' => '771234567',
             'email' => 'ahmed@example.com',
+            'image' => null,
             'password' => 'TempPass12',
             'is_active' => true,
             'must_change_password' => true,
         ], $dto->toArray('TempPass12'));
     }
 
-    public function test_create_user_dto_handles_optional_null_fields_and_legacy_department_id(): void
+    public function test_create_user_dto_handles_optional_null_fields_and_uploaded_image(): void
     {
+        $image = UploadedFile::fake()->image('avatar.png');
+
         $dto = CreateUserDTO::fromArray([
             'name' => 'سارة علي',
             'phone' => '779876543',
             'email' => '   ',
             'department_id' => 4,
+            'image' => $image,
         ]);
 
         $this->assertNull($dto->email);
         $this->assertSame([4], $dto->departmentIds);
-        $this->assertSame('779876543', $dto->toArray('Secret1234')['user_name']);
+        $this->assertSame($image, $dto->image);
+        $this->assertSame('users/images/test.png', $dto->toArray('Secret1234', 'users/images/test.png')['image']);
     }
 
     public function test_create_user_dto_respects_explicit_is_active_false(): void

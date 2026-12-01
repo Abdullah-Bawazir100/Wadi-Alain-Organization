@@ -17,6 +17,7 @@ class UpdateUserDTOTest extends TestCase
 
         $this->assertFalse($dto->isEmpty());
         $this->assertSame([2, 5], $dto->departmentIds);
+        $this->assertFalse($dto->removeImage);
         $this->assertSame([
             'name' => 'سالم علي',
             'phone' => '775554433',
@@ -24,21 +25,24 @@ class UpdateUserDTOTest extends TestCase
         ], $dto->toArray());
     }
 
-    public function test_update_user_dto_handles_partial_fields_and_explicit_nulls(): void
+    public function test_update_user_dto_handles_partial_fields_and_explicit_nulls_including_image(): void
     {
         $empty = UpdateUserDTO::fromArray([]);
         $this->assertTrue($empty->isEmpty());
         $this->assertNull($empty->departmentIds);
+        $this->assertFalse($empty->removeImage);
         $this->assertSame([], $empty->toArray());
 
         $partial = UpdateUserDTO::fromArray([
             'email' => null,
+            'image' => null,
             'department_id' => null,
             'ignored' => 'value',
         ]);
 
         $this->assertFalse($partial->isEmpty());
         $this->assertSame([], $partial->departmentIds);
+        $this->assertTrue($partial->removeImage);
         $this->assertSame([
             'email' => null,
         ], $partial->toArray());

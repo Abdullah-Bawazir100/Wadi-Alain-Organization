@@ -8,6 +8,7 @@ use App\Modules\Users\Application\Actions\ActivateUserAction;
 use App\Modules\Users\Application\Actions\DeactivateUserAction;
 use App\Modules\Users\Application\Actions\FindUserByIdAction;
 use App\Modules\Users\Application\Actions\GetUserStatsAction;
+use App\Modules\Users\Application\Actions\ServeUserImageAction;
 use App\Modules\Users\Application\Actions\UpdateUserAction;
 use App\Modules\Users\Application\DTOs\UpdateUserDTO;
 use App\Modules\Users\Application\DTOs\UserStatsDTO;
@@ -16,10 +17,12 @@ use App\Modules\Users\Domain\Exceptions\CannotDeactivateSelfException;
 use App\Modules\Users\Domain\Exceptions\UserAlreadyActiveException;
 use App\Modules\Users\Domain\Exceptions\UserAlreadyDeactivatedException;
 use App\Modules\Users\Domain\Exceptions\UserDepartmentInactiveException;
+use App\Modules\Users\Domain\Exceptions\UserImageNotFoundException;
 use App\Modules\Users\Domain\Exceptions\UserNotFoundException;
 use App\Modules\Users\Domain\Repositories\UserRepositoryInterface;
 use App\Shared\ActivityLog\Contracts\ActivityLoggerInterface;
 use App\Shared\ActivityLog\DTOs\RecordActivityDTO;
+use App\Shared\Storage\Contracts\FileStorageInterface;
 use Mockery;
 use Mockery\Adapter\Phpunit\MockeryPHPUnitIntegration;
 use PHPUnit\Framework\TestCase;
@@ -47,7 +50,9 @@ class UserActionsTest extends TestCase
         $repository->shouldReceive('findById')->once()->with(999)->andReturn(null);
         $repository->shouldNotReceive('update');
 
-        $action = new UpdateUserAction($repository);
+        $fileStorage = Mockery::mock(FileStorageInterface::class);
+
+        $action = new UpdateUserAction($repository, $fileStorage);
 
         $this->expectException(UserNotFoundException::class);
         $this->expectExceptionCode(404);
@@ -72,7 +77,9 @@ class UserActionsTest extends TestCase
             ], null)
             ->andReturn($updated);
 
-        $action = new UpdateUserAction($repository);
+        $fileStorage = Mockery::mock(FileStorageInterface::class);
+
+        $action = new UpdateUserAction($repository, $fileStorage);
 
         $this->assertSame($updated, $action->execute(5, $dto));
     }
@@ -167,7 +174,9 @@ class UserActionsTest extends TestCase
         $repository->shouldReceive('findById')->once()->with(15)->andReturn($user);
         $repository->shouldNotReceive('update');
 
-        $action = new UpdateUserAction($repository);
+        $fileStorage = Mockery::mock(FileStorageInterface::class);
+
+        $action = new UpdateUserAction($repository, $fileStorage);
 
         $this->expectException(CannotChangeOwnStatusException::class);
         $this->expectExceptionCode(409);
@@ -256,5 +265,24 @@ class UserActionsTest extends TestCase
             'active_users_count' => 6,
             'inactive_users_count' => 2,
         ], $stats->toArray());
+    }
+
+    public function test_serve_user_image_throws_404_when_user_has_no_image(): void
+    {
+        $user = new User;
+        $user->setRawAttributes(['id' => 20, 'name' => 'بدون صورة', 'image' => null]);
+
+        $repository = Mockery::mock(UserRepositoryInterface::class);
+        $repository->shouldReceive('findById')->once()->with(20)->andReturn($user);
+
+        $fileStorage = Mockery::mock(FileStorageInterface::class);
+        $fileStorage->shouldNotReceive('serve');
+
+        $action = new ServeUserImageAction($repository, $fileStorage);
+
+        $this->expectException(UserImageNotFoundException::class);
+        $this->expectExceptionCode(404);
+
+        $action->execute(20);
     }
 }

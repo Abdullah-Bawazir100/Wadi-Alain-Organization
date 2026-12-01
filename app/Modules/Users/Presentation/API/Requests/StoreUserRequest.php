@@ -38,6 +38,10 @@ class StoreUserRequest extends FormRequest
             }
         }
 
+        if ($this->has('image') && ! $this->hasFile('image') && is_string($this->input('image')) && trim($this->input('image')) === '') {
+            $normalized['image'] = null;
+        }
+
         if ($normalized !== []) {
             $this->merge($normalized);
         }
@@ -101,6 +105,7 @@ class StoreUserRequest extends FormRequest
                 'unique:users,user_name',
             ],
             'email' => ['nullable', 'email', 'max:255', 'unique:users,email'],
+            'image' => ['sometimes', 'nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
             'department_ids' => ['sometimes', 'nullable', 'array'],
             'department_ids.*' => [
                 'integer',
@@ -135,6 +140,10 @@ class StoreUserRequest extends FormRequest
             'email.email' => 'صيغة البريد الإلكتروني غير صحيحة.',
             'email.max' => 'البريد الإلكتروني يجب ألا يتجاوز 255 حرفا.',
             'email.unique' => 'البريد الإلكتروني مسجل بالفعل.',
+
+            'image.image' => 'الملف المرفوع يجب أن يكون صورة صالحة.',
+            'image.mimes' => 'صيغة الصورة غير مدعومة. الصيغ المسموحة هي: jpg، jpeg، png، webp.',
+            'image.max' => 'حجم الصورة يجب ألا يتجاوز 5 ميجابايت.',
 
             'department_ids.array' => 'الأقسام المحددة يجب أن تكون على شكل مصفوفة.',
             'department_ids.*.integer' => 'معرف القسم يجب أن يكون رقما صحيحا.',

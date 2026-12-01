@@ -2,6 +2,8 @@
 
 namespace App\Modules\Users\Application\DTOs;
 
+use Illuminate\Http\UploadedFile;
+
 final readonly class UpdateUserDTO
 {
     /**
@@ -11,6 +13,8 @@ final readonly class UpdateUserDTO
     private function __construct(
         private array $attributes,
         public ?array $departmentIds = null,
+        public ?UploadedFile $image = null,
+        public bool $removeImage = false,
     ) {}
 
     /**
@@ -46,7 +50,18 @@ final readonly class UpdateUserDTO
                 : [];
         }
 
-        return new self($attributes, $departmentIds);
+        $image = ($data['image'] ?? null) instanceof UploadedFile ? $data['image'] : null;
+        $removeImage = false;
+
+        if ($image === null) {
+            if (! empty($data['remove_image'])) {
+                $removeImage = true;
+            } elseif (array_key_exists('image', $data) && $data['image'] === null) {
+                $removeImage = true;
+            }
+        }
+
+        return new self($attributes, $departmentIds, $image, $removeImage);
     }
 
     /**
@@ -59,6 +74,9 @@ final readonly class UpdateUserDTO
 
     public function isEmpty(): bool
     {
-        return $this->attributes === [] && $this->departmentIds === null;
+        return $this->attributes === []
+            && $this->departmentIds === null
+            && $this->image === null
+            && ! $this->removeImage;
     }
 }

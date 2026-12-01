@@ -38,6 +38,22 @@ class UpdateUserRequest extends FormRequest
             }
         }
 
+        if ($this->has('image') && ! $this->hasFile('image') && is_string($this->input('image'))) {
+            $trimmedImage = mb_strtolower(trim($this->input('image')));
+
+            if ($trimmedImage === '' || $trimmedImage === 'null') {
+                $normalized['image'] = null;
+            }
+        }
+
+        if ($this->has('remove_image') && is_string($this->input('remove_image'))) {
+            $parsedRemoveImage = filter_var($this->input('remove_image'), FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+
+            if ($parsedRemoveImage !== null) {
+                $normalized['remove_image'] = $parsedRemoveImage;
+            }
+        }
+
         if ($normalized !== []) {
             $this->merge($normalized);
         }
@@ -109,6 +125,8 @@ class UpdateUserRequest extends FormRequest
                 'max:255',
                 Rule::unique('users', 'email')->ignore($userId),
             ],
+            'image' => ['sometimes', 'nullable', 'image', 'mimes:jpg,jpeg,png,webp', 'max:5120'],
+            'remove_image' => ['sometimes', 'boolean'],
             'department_ids' => ['sometimes', 'nullable', 'array'],
             'department_ids.*' => [
                 'integer',
@@ -140,6 +158,11 @@ class UpdateUserRequest extends FormRequest
             'email.email' => 'صيغة البريد الإلكتروني غير صحيحة.',
             'email.max' => 'البريد الإلكتروني يجب ألا يتجاوز 255 حرفا.',
             'email.unique' => 'البريد الإلكتروني مسجل بالفعل.',
+
+            'image.image' => 'الملف المرفوع يجب أن يكون صورة صالحة.',
+            'image.mimes' => 'صيغة الصورة غير مدعومة. الصيغ المسموحة هي: jpg، jpeg، png، webp.',
+            'image.max' => 'حجم الصورة يجب ألا يتجاوز 5 ميجابايت.',
+            'remove_image.boolean' => 'خيار حذف الصورة يجب أن يكون قيمة منطقية.',
 
             'department_ids.array' => 'الأقسام المحددة يجب أن تكون على شكل مصفوفة.',
             'department_ids.*.integer' => 'معرف القسم يجب أن يكون رقما صحيحا.',

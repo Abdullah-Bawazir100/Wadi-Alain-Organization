@@ -6,18 +6,36 @@ use App\Modules\Users\Application\DTOs\CreatedUserResultDTO;
 use App\Modules\Users\Application\DTOs\CreateUserDTO;
 use App\Modules\Users\Application\Services\DefaultPasswordGenerator;
 use App\Modules\Users\Domain\Repositories\UserRepositoryInterface;
+use App\Shared\Storage\Contracts\FileStorageInterface;
+use Throwable;
 
 class CreateUserAction
 {
     public function __construct(
         private readonly UserRepositoryInterface $userRepository,
         private readonly DefaultPasswordGenerator $passwordGenerator,
+        private readonly FileStorageInterface $fileStorage,
     ) {}
 
     public function execute(CreateUserDTO $dto): CreatedUserResultDTO
     {
         $temporaryPassword = $this->passwordGenerator->generate();
-        $user = $this->userRepository->create($dto->toArray($temporaryPassword), $dto->departmentIds);
+        $storedImagePath = $dto->image !== null
+            ? $this->fileStorage->store($dto->image, 'users/images')
+            : null;
+
+        try {
+            $user = $this->userRepository->create(
+                $dto->toArray($temporaryPassword, $storedImagePath),
+                $dto->departmentIds,
+            );
+        } catch (Throwable $exception) {
+            if ($storedImagePath !== null) {
+                $this->fileStorage->delete($storedImagePath);
+            }
+
+            throw $exception;
+        }
 
         return new CreatedUserResultDTO(
             user: $user,
