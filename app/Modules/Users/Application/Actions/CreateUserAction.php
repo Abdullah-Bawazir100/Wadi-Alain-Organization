@@ -28,6 +28,7 @@ class CreateUserAction
             $user = $this->userRepository->create(
                 $dto->toArray($temporaryPassword, $storedImagePath),
                 $dto->departmentIds,
+                $dto->roleIds,
             );
         } catch (Throwable $exception) {
             if ($storedImagePath !== null) {

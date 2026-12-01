@@ -22,7 +22,7 @@ class AuthApiTest extends TestCase
         $department = Department::factory()->active()->create(['name' => 'قسم التقنية']);
 
         // 1. Admin creates user WITHOUT email -> gets auto user_name + temporary_password + must_change_password = true
-        Sanctum::actingAs($admin, ['*']);
+        $this->actingAsSuperAdmin($admin);
         $createResponse = $this->postJson('/api/v1/users', [
             'name' => 'أحمد محمد',
             'phone' => '771234567',

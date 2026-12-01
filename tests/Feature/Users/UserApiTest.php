@@ -23,11 +23,7 @@ class UserApiTest extends TestCase
     {
         parent::setUp();
 
-        $this->admin = User::withoutEvents(
-            fn () => User::factory()->create(['must_change_password' => false])
-        );
-
-        Sanctum::actingAs($this->admin, ['*']);
+        $this->admin = $this->actingAsSuperAdmin();
     }
 
     public function test_can_create_user_with_departments_auto_username_and_default_password(): void

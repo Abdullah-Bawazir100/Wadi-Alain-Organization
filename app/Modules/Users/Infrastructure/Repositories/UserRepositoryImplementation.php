@@ -3,22 +3,25 @@
 namespace App\Modules\Users\Infrastructure\Repositories;
 
 use App\Models\User;
+use App\Modules\Identity\Domain\Enums\SystemPermission;
 use App\Modules\Users\Application\DTOs\UserFilterDTO;
 use App\Modules\Users\Application\DTOs\UserStatsDTO;
 use App\Modules\Users\Domain\Repositories\UserRepositoryInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
+use Spatie\Permission\Models\Role;
 
 class UserRepositoryImplementation implements UserRepositoryInterface
 {
     /**
      * @param  array<string, mixed>  $data
      * @param  list<int>  $departmentIds
+     * @param  list<int>  $roleIds
      */
-    public function create(array $data, array $departmentIds = []): User
+    public function create(array $data, array $departmentIds = [], array $roleIds = []): User
     {
-        return DB::transaction(function () use ($data, $departmentIds): User {
+        return DB::transaction(function () use ($data, $departmentIds, $roleIds): User {
             $user = User::create($data);
 
             if ($departmentIds !== []) {
@@ -26,21 +29,29 @@ class UserRepositoryImplementation implements UserRepositoryInterface
                 $user->departments()->attach($pivotData);
             }
 
-            return $user->load('departments');
+            if ($roleIds !== []) {
+                $roles = Role::query()
+                    ->where('guard_name', SystemPermission::GUARD)
+                    ->whereIn('id', $roleIds)
+                    ->get();
+                $user->syncRoles($roles);
+            }
+
+            return $user->load(['departments', 'roles.permissions', 'permissions']);
         });
     }
 
     public function findById(int $id): ?User
     {
         return User::query()
-            ->with('departments')
+            ->with(['departments', 'roles.permissions', 'permissions'])
             ->find($id);
     }
 
     public function paginate(UserFilterDTO $filter): LengthAwarePaginator
     {
         return User::query()
-            ->with('departments')
+            ->with(['departments', 'roles'])
             ->when(
                 $filter->status === UserFilterDTO::STATUS_ACTIVE,
                 fn (Builder $query) => $query->where('is_active', true)
@@ -76,10 +87,11 @@ class UserRepositoryImplementation implements UserRepositoryInterface
     /**
      * @param  array<string, mixed>  $data
      * @param  list<int>|null  $departmentIds
+     * @param  list<int>|null  $roleIds
      */
-    public function update(User $user, array $data, ?array $departmentIds = null): User
+    public function update(User $user, array $data, ?array $departmentIds = null, ?array $roleIds = null): User
     {
-        return DB::transaction(function () use ($user, $data, $departmentIds): User {
+        return DB::transaction(function () use ($user, $data, $departmentIds, $roleIds): User {
             if ($data !== []) {
                 $user->update($data);
             }
@@ -101,7 +113,24 @@ class UserRepositoryImplementation implements UserRepositoryInterface
                 $user->departments()->sync($syncPayload);
             }
 
-            return $user->refresh()->load('departments');
+            if ($roleIds !== null) {
+                $roles = $roleIds !== []
+                    ? Role::query()
+                        ->where('guard_name', SystemPermission::GUARD)
+                        ->whereIn('id', $roleIds)
+                        ->get()
+                    : collect();
+                $user->syncRoles($roles);
+                $user->syncPermissions([]);
+                $user->withoutActivityLogging(
+                    fn () => $user->update([
+                        'custom_role_name' => null,
+                        'has_custom_permissions' => false,
+                    ])
+                );
+            }
+
+            return $user->refresh()->load(['departments', 'roles.permissions', 'permissions']);
         });
     }
 
@@ -110,14 +139,14 @@ class UserRepositoryImplementation implements UserRepositoryInterface
         $user->update(['is_active' => false]);
         $user->tokens()->delete();
 
-        return $user->refresh()->load('departments');
+        return $user->refresh()->load(['departments', 'roles.permissions', 'permissions']);
     }
 
     public function activate(User $user): User
     {
         $user->update(['is_active' => true]);
 
-        return $user->refresh()->load('departments');
+        return $user->refresh()->load(['departments', 'roles.permissions', 'permissions']);
     }
 
     public function getStats(): UserStatsDTO

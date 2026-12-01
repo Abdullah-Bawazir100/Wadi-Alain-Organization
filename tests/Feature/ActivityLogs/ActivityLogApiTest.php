@@ -21,11 +21,7 @@ class ActivityLogApiTest extends TestCase
     {
         parent::setUp();
 
-        $authUser = User::withoutEvents(
-            fn () => User::factory()->create(['must_change_password' => false])
-        );
-
-        Sanctum::actingAs($authUser, ['*']);
+        $this->actingAsSuperAdmin();
     }
 
     public function test_department_lifecycle_records_structured_activity_logs(): void

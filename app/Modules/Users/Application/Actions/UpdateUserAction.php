@@ -3,6 +3,7 @@
 namespace App\Modules\Users\Application\Actions;
 
 use App\Models\User;
+use App\Modules\Identity\Domain\Exceptions\CannotModifyOwnRolesException;
 use App\Modules\Users\Application\DTOs\UpdateUserDTO;
 use App\Modules\Users\Domain\Exceptions\CannotChangeOwnStatusException;
 use App\Modules\Users\Domain\Exceptions\UserNotFoundException;
@@ -20,6 +21,7 @@ class UpdateUserAction
     /**
      * @throws UserNotFoundException
      * @throws CannotChangeOwnStatusException
+     * @throws CannotModifyOwnRolesException
      */
     public function execute(
         int $id,
@@ -37,6 +39,10 @@ class UpdateUserAction
             throw new CannotChangeOwnStatusException;
         }
 
+        if ($dto->roleIds !== null && $actorId !== null && $user->id === $actorId) {
+            throw new CannotModifyOwnRolesException;
+        }
+
         $oldImagePath = $user->image;
         $newImagePath = null;
         $payload = $dto->toArray();
@@ -49,7 +55,7 @@ class UpdateUserAction
         }
 
         try {
-            $updatedUser = $this->userRepository->update($user, $payload, $dto->departmentIds);
+            $updatedUser = $this->userRepository->update($user, $payload, $dto->departmentIds, $dto->roleIds);
         } catch (Throwable $exception) {
             if ($newImagePath !== null) {
                 $this->fileStorage->delete($newImagePath);

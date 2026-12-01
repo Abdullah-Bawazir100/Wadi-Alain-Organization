@@ -24,14 +24,14 @@ class UserAttachmentApiTest extends TestCase
         Storage::fake('local');
         config()->set('filesystems.attachments_disk', 'local');
 
-        $this->admin = User::withoutEvents(
-            fn () => User::factory()->create([
-                'name' => 'مدير النظام',
-                'must_change_password' => false,
-            ])
+        $this->admin = $this->actingAsSuperAdmin(
+            User::withoutEvents(
+                fn () => User::factory()->create([
+                    'name' => 'مدير النظام',
+                    'must_change_password' => false,
+                ])
+            )
         );
-
-        Sanctum::actingAs($this->admin, ['*']);
     }
 
     public function test_admin_and_user_can_upload_document_and_image_attachments(): void
@@ -79,7 +79,8 @@ class UserAttachmentApiTest extends TestCase
             $createdActivity->description
         );
 
-        // 2. Employee uploads an image attachment for themselves
+        // 2. Employee with user-attachments.create permission uploads an image attachment for themselves
+        $employee->givePermissionTo('user-attachments.create');
         Sanctum::actingAs($employee, ['*']);
 
         $idImageResponse = $this->post("/api/v1/users/{$employee->id}/attachments", [
