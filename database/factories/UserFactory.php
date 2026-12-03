@@ -30,8 +30,6 @@ class UserFactory extends Factory
             'phone' => fake()->unique()->numerify('77#######'),
             'user_name' => fake()->unique()->userName(),
             'is_active' => true,
-            'custom_role_name' => null,
-            'has_custom_permissions' => false,
             'must_change_password' => true,
             'email' => fake()->unique()->safeEmail(),
             'image' => null,

@@ -39,6 +39,7 @@ class RolesAndPermissionsSeeder extends Seeder
                 'label' => SystemRole::SUPER_ADMIN->label(),
                 'description' => SystemRole::SUPER_ADMIN->description(),
                 'is_system' => true,
+                'is_template' => true,
             ]
         );
 

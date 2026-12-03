@@ -32,6 +32,18 @@ class UpdateRoleRequest extends FormRequest
             $normalized['description'] = $trimmedDesc !== '' ? $trimmedDesc : null;
         }
 
+        if ($this->has('permissions')) {
+            $normalized['permissions'] = SystemPermission::normalizePermissionInput($this->input('permissions'));
+        }
+
+        if ($this->has('add_permissions')) {
+            $normalized['add_permissions'] = SystemPermission::normalizePermissionInput($this->input('add_permissions'));
+        }
+
+        if ($this->has('remove_permissions')) {
+            $normalized['remove_permissions'] = SystemPermission::normalizePermissionInput($this->input('remove_permissions'));
+        }
+
         if ($normalized !== []) {
             $this->merge($normalized);
         }
@@ -64,6 +76,20 @@ class UpdateRoleRequest extends FormRequest
                 'distinct',
                 Rule::exists('permissions', 'name')->where('guard_name', SystemPermission::GUARD),
             ],
+            'add_permissions' => ['sometimes', 'array', 'min:1'],
+            'add_permissions.*' => [
+                'required',
+                'string',
+                'distinct',
+                Rule::exists('permissions', 'name')->where('guard_name', SystemPermission::GUARD),
+            ],
+            'remove_permissions' => ['sometimes', 'array', 'min:1'],
+            'remove_permissions.*' => [
+                'required',
+                'string',
+                'distinct',
+                Rule::exists('permissions', 'name')->where('guard_name', SystemPermission::GUARD),
+            ],
         ];
     }
 
@@ -90,6 +116,14 @@ class UpdateRoleRequest extends FormRequest
             'permissions.*.string' => 'اسم الصلاحية يجب أن يكون نصا.',
             'permissions.*.distinct' => 'لا يمكن تكرار نفس الصلاحية أكثر من مرة.',
             'permissions.*.exists' => 'إحدى الصلاحيات المحددة غير موجودة ضمن صلاحيات النظام.',
+
+            'add_permissions.array' => 'الصلاحيات المراد إضافتها يجب أن تكون على شكل مصفوفة.',
+            'add_permissions.min' => 'يجب تحديد صلاحية واحدة على الأقل للإضافة.',
+            'add_permissions.*.exists' => 'إحدى الصلاحيات المراد إضافتها غير موجودة ضمن صلاحيات النظام.',
+
+            'remove_permissions.array' => 'الصلاحيات المراد إزالتها يجب أن تكون على شكل مصفوفة.',
+            'remove_permissions.min' => 'يجب تحديد صلاحية واحدة على الأقل للإزالة.',
+            'remove_permissions.*.exists' => 'إحدى الصلاحيات المراد إزالتها غير موجودة ضمن صلاحيات النظام.',
         ];
     }
 }

@@ -122,12 +122,6 @@ class UserRepositoryImplementation implements UserRepositoryInterface
                     : collect();
                 $user->syncRoles($roles);
                 $user->syncPermissions([]);
-                $user->withoutActivityLogging(
-                    fn () => $user->update([
-                        'custom_role_name' => null,
-                        'has_custom_permissions' => false,
-                    ])
-                );
             }
 
             return $user->refresh()->load(['departments', 'roles.permissions', 'permissions']);

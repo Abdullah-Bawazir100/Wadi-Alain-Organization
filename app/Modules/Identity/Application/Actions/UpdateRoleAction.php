@@ -39,7 +39,13 @@ class UpdateRoleAction
             return $role;
         }
 
-        $updated = $this->roleRepository->update($role, $dto->toArray(), $dto->permissions);
+        $updated = $this->roleRepository->update(
+            $role,
+            $dto->toArray(),
+            $dto->permissions,
+            $dto->addPermissions,
+            $dto->removePermissions,
+        );
         $displayName = $updated->label ?: $updated->name;
 
         $this->activityLogger->record(new RecordActivityDTO(
@@ -49,6 +55,8 @@ class UpdateRoleAction
             subject: $updated,
             properties: array_filter([
                 'permissions' => $dto->permissions,
+                'add_permissions' => $dto->addPermissions,
+                'remove_permissions' => $dto->removePermissions,
             ], static fn (mixed $v): bool => $v !== null),
         ));
 

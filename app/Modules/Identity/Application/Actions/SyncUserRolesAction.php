@@ -11,6 +11,7 @@ use App\Shared\ActivityLog\Contracts\ActivityLoggerInterface;
 use App\Shared\ActivityLog\DTOs\RecordActivityDTO;
 use App\Shared\ActivityLog\Enums\ActivityEvent;
 use App\Shared\Cache\Contracts\ResponseCacheInvalidatorInterface;
+use Illuminate\Support\Collection;
 
 class SyncUserRolesAction
 {
@@ -53,5 +54,52 @@ class SyncUserRolesAction
         ));
 
         return $updatedUser;
+    }
+
+    /**
+     * @param  list<int>  $userIds
+     * @param  list<int>  $roleIds
+     * @return Collection<int, User>
+     *
+     * @throws UserNotFoundException
+     * @throws CannotModifyOwnRolesException
+     */
+    public function executeMany(array $userIds, array $roleIds, ?int $actorId = null): Collection
+    {
+        $uniqueUserIds = array_values(array_unique(array_map('intval', $userIds)));
+
+        if ($actorId !== null && in_array($actorId, $uniqueUserIds, true)) {
+            throw new CannotModifyOwnRolesException;
+        }
+
+        /** @var Collection<int, User> $users */
+        $users = collect();
+
+        foreach ($uniqueUserIds as $userId) {
+            $user = $this->userRepository->findById($userId);
+
+            if (! $user) {
+                throw new UserNotFoundException;
+            }
+
+            $users->push($user);
+        }
+
+        $updatedUsers = $this->roleRepository->syncUsersRoles($users, $roleIds);
+        $this->cacheInvalidator->clear();
+
+        foreach ($updatedUsers as $updatedUser) {
+            $this->activityLogger->record(new RecordActivityDTO(
+                logName: 'users',
+                event: ActivityEvent::UPDATED->value,
+                description: "تم تحديث أدوار المستخدم ({$updatedUser->name}).",
+                subject: $updatedUser,
+                properties: [
+                    'roles' => $updatedUser->roles->pluck('name')->values()->all(),
+                ],
+            ));
+        }
+
+        return $updatedUsers;
     }
 }

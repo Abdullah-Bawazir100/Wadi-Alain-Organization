@@ -32,6 +32,10 @@ class StoreRoleRequest extends FormRequest
             $normalized['description'] = $trimmedDesc !== '' ? $trimmedDesc : null;
         }
 
+        if ($this->has('permissions')) {
+            $normalized['permissions'] = SystemPermission::normalizePermissionInput($this->input('permissions'));
+        }
+
         if ($normalized !== []) {
             $this->merge($normalized);
         }
