@@ -7,6 +7,7 @@ use App\Modules\Identity\Domain\Enums\SystemPermission;
 use App\Modules\Users\Application\DTOs\UserFilterDTO;
 use App\Modules\Users\Application\DTOs\UserStatsDTO;
 use App\Modules\Users\Domain\Repositories\UserRepositoryInterface;
+use App\Shared\Cache\Contracts\ResponseCacheInvalidatorInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -61,10 +62,35 @@ class UserRepositoryImplementation implements UserRepositoryInterface
                 fn (Builder $query) => $query->where('is_active', false)
             )
             ->when(
-                $filter->departmentId !== null,
-                fn (Builder $query) => $query->whereHas(
-                    'departments',
-                    fn (Builder $deptQuery) => $deptQuery->where('departments.id', $filter->departmentId)
+                $filter->allowedDepartmentIds !== null,
+                function (Builder $query) use ($filter): void {
+                    if ($filter->allowedDepartmentIds === []) {
+                        $query->whereRaw('1 = 0');
+
+                        return;
+                    }
+
+                    if ($filter->departmentId !== null && ! in_array($filter->departmentId, $filter->allowedDepartmentIds, true)) {
+                        $query->whereRaw('1 = 0');
+
+                        return;
+                    }
+
+                    $targetDepartmentIds = $filter->departmentId !== null
+                        ? [$filter->departmentId]
+                        : $filter->allowedDepartmentIds;
+
+                    $query->whereHas(
+                        'departments',
+                        fn (Builder $deptQuery) => $deptQuery->whereIn('departments.id', $targetDepartmentIds)
+                    );
+                },
+                fn (Builder $query) => $query->when(
+                    $filter->departmentId !== null,
+                    fn (Builder $innerQuery) => $innerQuery->whereHas(
+                        'departments',
+                        fn (Builder $deptQuery) => $deptQuery->where('departments.id', $filter->departmentId)
+                    )
                 )
             )
             ->when(
@@ -124,6 +150,10 @@ class UserRepositoryImplementation implements UserRepositoryInterface
                 $user->syncPermissions([]);
             }
 
+            if ($data === [] && ($departmentIds !== null || $roleIds !== null)) {
+                app(ResponseCacheInvalidatorInterface::class)->clear();
+            }
+
             return $user->refresh()->load(['departments', 'roles.permissions', 'permissions']);
         });
     }
@@ -143,9 +173,23 @@ class UserRepositoryImplementation implements UserRepositoryInterface
         return $user->refresh()->load(['departments', 'roles.permissions', 'permissions']);
     }
 
-    public function getStats(): UserStatsDTO
+    /**
+     * @param  list<int>|null  $allowedDepartmentIds
+     */
+    public function getStats(?array $allowedDepartmentIds = null): UserStatsDTO
     {
+        if ($allowedDepartmentIds === []) {
+            return new UserStatsDTO(total: 0, active: 0, inactive: 0);
+        }
+
         $stats = User::query()
+            ->when(
+                $allowedDepartmentIds !== null,
+                fn (Builder $query) => $query->whereHas(
+                    'departments',
+                    fn (Builder $deptQuery) => $deptQuery->whereIn('departments.id', $allowedDepartmentIds)
+                )
+            )
             ->selectRaw('
                 COUNT(*) as total,
                 COALESCE(SUM(CASE WHEN is_active = 1 THEN 1 ELSE 0 END), 0) as active,

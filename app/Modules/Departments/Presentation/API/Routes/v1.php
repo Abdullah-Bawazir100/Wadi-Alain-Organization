@@ -8,7 +8,7 @@ use App\Modules\Identity\Domain\Enums\SystemPermission;
 use Illuminate\Support\Facades\Route;
 use Spatie\ResponseCache\Middlewares\CacheResponse;
 
-Route::middleware(['auth:sanctum', 'password.changed'])->group(function () {
+Route::middleware(['auth:sanctum', 'user.active', 'password.changed'])->group(function () {
     // Cached read endpoints (5 minutes) — permission middleware runs BEFORE cache
     Route::get('departments/stats/users', DepartmentUsersStatsController::class)
         ->middleware(['permission:'.SystemPermission::DEPARTMENTS_VIEW_STATS->value, CacheResponse::for(lifetime: 300)]);

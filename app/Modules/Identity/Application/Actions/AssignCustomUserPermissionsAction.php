@@ -4,7 +4,10 @@ namespace App\Modules\Identity\Application\Actions;
 
 use App\Models\User;
 use App\Modules\Identity\Domain\Exceptions\CannotModifyOwnRolesException;
+use App\Modules\Identity\Domain\Exceptions\CannotModifySuperAdminException;
+use App\Modules\Identity\Domain\Exceptions\LastSuperAdminException;
 use App\Modules\Identity\Domain\Repositories\RoleRepositoryInterface;
+use App\Modules\Identity\Domain\Services\SuperAdminGuard;
 use App\Modules\Users\Domain\Exceptions\UserNotFoundException;
 use App\Modules\Users\Domain\Repositories\UserRepositoryInterface;
 use App\Shared\ActivityLog\Contracts\ActivityLoggerInterface;
@@ -19,6 +22,7 @@ class AssignCustomUserPermissionsAction
         private readonly RoleRepositoryInterface $roleRepository,
         private readonly ActivityLoggerInterface $activityLogger,
         private readonly ResponseCacheInvalidatorInterface $cacheInvalidator,
+        private readonly SuperAdminGuard $superAdminGuard = new SuperAdminGuard,
     ) {}
 
     /**
@@ -26,18 +30,24 @@ class AssignCustomUserPermissionsAction
      *
      * @throws UserNotFoundException
      * @throws CannotModifyOwnRolesException
+     * @throws CannotModifySuperAdminException
+     * @throws LastSuperAdminException
      */
-    public function execute(int $userId, string $roleName, array $permissions, ?int $actorId = null): User
+    public function execute(int $userId, string $roleName, array $permissions, ?int $actorId = null, ?User $actor = null): User
     {
+        $effectiveActorId = $actor?->id ?? $actorId;
         $user = $this->userRepository->findById($userId);
 
         if (! $user) {
             throw new UserNotFoundException;
         }
 
-        if ($actorId !== null && $user->id === $actorId) {
+        if ($effectiveActorId !== null && $user->id === $effectiveActorId) {
             throw new CannotModifyOwnRolesException;
         }
+
+        $this->superAdminGuard->assertCanModifyUser($actor, $user);
+        $this->superAdminGuard->assertNotRemovingLastActiveSuperAdmin($user, nextRoleIds: []);
 
         $cleanRoleName = trim($roleName);
         /** @var list<string> $uniquePermissions */

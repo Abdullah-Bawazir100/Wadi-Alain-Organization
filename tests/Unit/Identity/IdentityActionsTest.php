@@ -91,10 +91,13 @@ class IdentityActionsTest extends TestCase
         $logger = Mockery::mock(ActivityLoggerInterface::class);
         $logger->shouldNotReceive('record');
 
+        $cache = Mockery::mock(ResponseCacheInvalidatorInterface::class);
+        $cache->shouldNotReceive('clear');
+
         $this->expectException(ProtectedRoleException::class);
         $this->expectExceptionCode(409);
 
-        (new UpdateRoleAction($repository, $logger))->execute(1, UpdateRoleDTO::fromArray(['label' => 'تعديل']));
+        (new UpdateRoleAction($repository, $logger, $cache))->execute(1, UpdateRoleDTO::fromArray(['label' => 'تعديل']));
     }
 
     public function test_delete_role_throws_409_when_role_has_assigned_users_or_404_when_missing(): void

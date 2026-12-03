@@ -8,7 +8,7 @@ use App\Modules\Identity\Presentation\API\Controllers\UserRoleController;
 use Illuminate\Support\Facades\Route;
 use Spatie\ResponseCache\Middlewares\CacheResponse;
 
-Route::middleware(['auth:sanctum', 'password.changed'])->group(function () {
+Route::middleware(['auth:sanctum', 'user.active', 'password.changed'])->group(function () {
     // System permissions (read-only, seeded via RolesAndPermissionsSeeder)
     Route::get('permissions', PermissionController::class)
         ->middleware(['permission:'.SystemPermission::ROLES_VIEW->value, CacheResponse::for(lifetime: 300)]);

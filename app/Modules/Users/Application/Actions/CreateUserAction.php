@@ -2,6 +2,9 @@
 
 namespace App\Modules\Users\Application\Actions;
 
+use App\Models\User;
+use App\Modules\Identity\Domain\Exceptions\CannotAssignSuperAdminRoleException;
+use App\Modules\Identity\Domain\Services\SuperAdminGuard;
 use App\Modules\Users\Application\DTOs\CreatedUserResultDTO;
 use App\Modules\Users\Application\DTOs\CreateUserDTO;
 use App\Modules\Users\Application\Services\DefaultPasswordGenerator;
@@ -15,10 +18,16 @@ class CreateUserAction
         private readonly UserRepositoryInterface $userRepository,
         private readonly DefaultPasswordGenerator $passwordGenerator,
         private readonly FileStorageInterface $fileStorage,
+        private readonly SuperAdminGuard $superAdminGuard = new SuperAdminGuard,
     ) {}
 
-    public function execute(CreateUserDTO $dto): CreatedUserResultDTO
+    /**
+     * @throws CannotAssignSuperAdminRoleException
+     */
+    public function execute(CreateUserDTO $dto, ?User $actor = null): CreatedUserResultDTO
     {
+        $this->superAdminGuard->assertCanAssignRoles($actor, $dto->roleIds);
+
         $temporaryPassword = $this->passwordGenerator->generate();
         $storedImagePath = $dto->image !== null
             ? $this->fileStorage->store($dto->image, 'users/images')

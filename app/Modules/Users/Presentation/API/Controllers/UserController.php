@@ -3,6 +3,8 @@
 namespace App\Modules\Users\Presentation\API\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Modules\Identity\Domain\Services\DepartmentScopeResolver;
+use App\Modules\Identity\Domain\ValueObjects\DepartmentScope;
 use App\Modules\Users\Application\Actions\ActivateUserAction;
 use App\Modules\Users\Application\Actions\CreateUserAction;
 use App\Modules\Users\Application\Actions\DeactivateUserAction;
@@ -34,56 +36,71 @@ class UserController extends Controller
         private readonly DeactivateUserAction $deactivateUserAction,
         private readonly ActivateUserAction $activateUserAction,
         private readonly ServeUserImageAction $serveUserImageAction,
+        private readonly DepartmentScopeResolver $departmentScopeResolver = new DepartmentScopeResolver,
     ) {}
 
     public function index(IndexUserRequest $request): JsonResponse
     {
-        $filter = UserFilterDTO::fromArray($request->validated());
+        $scope = $this->departmentScopeResolver->resolveFor($request->user());
+        $filter = UserFilterDTO::fromArray([
+            ...$request->validated(),
+            'allowed_department_ids' => $scope->departmentIds,
+        ]);
         $users = $this->getUsersAction->execute($filter);
 
         return $this->paginated(
             paginator: $users,
             resourceClass: UserResource::class,
-            message: 'تم جلب المستخدمين بنجاح.',
+            message: $scope->hasNoDepartments()
+                ? DepartmentScope::NO_DEPARTMENT_LIST_MESSAGE
+                : 'تم جلب المستخدمين بنجاح.',
             statusCode: 200
         );
     }
 
     public function active(IndexUserRequest $request): JsonResponse
     {
+        $scope = $this->departmentScopeResolver->resolveFor($request->user());
         $filter = UserFilterDTO::fromArray([
             ...$request->validated(),
             'status' => UserFilterDTO::STATUS_ACTIVE,
+            'allowed_department_ids' => $scope->departmentIds,
         ]);
         $users = $this->getUsersAction->execute($filter);
 
         return $this->paginated(
             paginator: $users,
             resourceClass: UserResource::class,
-            message: 'تم جلب المستخدمين النشطين بنجاح.',
+            message: $scope->hasNoDepartments()
+                ? DepartmentScope::NO_DEPARTMENT_LIST_MESSAGE
+                : 'تم جلب المستخدمين النشطين بنجاح.',
             statusCode: 200
         );
     }
 
     public function inactive(IndexUserRequest $request): JsonResponse
     {
+        $scope = $this->departmentScopeResolver->resolveFor($request->user());
         $filter = UserFilterDTO::fromArray([
             ...$request->validated(),
             'status' => UserFilterDTO::STATUS_INACTIVE,
+            'allowed_department_ids' => $scope->departmentIds,
         ]);
         $users = $this->getUsersAction->execute($filter);
 
         return $this->paginated(
             paginator: $users,
             resourceClass: UserResource::class,
-            message: 'تم جلب المستخدمين الموقفين بنجاح.',
+            message: $scope->hasNoDepartments()
+                ? DepartmentScope::NO_DEPARTMENT_LIST_MESSAGE
+                : 'تم جلب المستخدمين الموقفين بنجاح.',
             statusCode: 200
         );
     }
 
-    public function show(int $user): JsonResponse
+    public function show(int $user, Request $request): JsonResponse
     {
-        $foundUser = $this->findUserByIdAction->execute($user);
+        $foundUser = $this->findUserByIdAction->execute($user, $request->user());
 
         return $this->success(
             data: new UserResource($foundUser),
@@ -100,7 +117,7 @@ class UserController extends Controller
     public function store(StoreUserRequest $request): JsonResponse
     {
         $dto = CreateUserDTO::fromArray($request->validated());
-        $result = $this->createUserAction->execute($dto);
+        $result = $this->createUserAction->execute($dto, $request->user());
 
         return $this->success(
             data: [
@@ -120,6 +137,7 @@ class UserController extends Controller
             dto: $dto,
             actorId: $request->user()?->id,
             attemptedStatusChange: $request->has('is_active'),
+            actor: $request->user(),
         );
 
         return $this->success(
@@ -131,7 +149,7 @@ class UserController extends Controller
 
     public function destroy(int $user, Request $request): JsonResponse
     {
-        $deactivatedUser = $this->deactivateUserAction->execute($user, $request->user()?->id);
+        $deactivatedUser = $this->deactivateUserAction->execute($user, $request->user()?->id, $request->user());
 
         return $this->success(
             data: new UserResource($deactivatedUser),

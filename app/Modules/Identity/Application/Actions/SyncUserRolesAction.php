@@ -3,8 +3,12 @@
 namespace App\Modules\Identity\Application\Actions;
 
 use App\Models\User;
+use App\Modules\Identity\Domain\Exceptions\CannotAssignSuperAdminRoleException;
 use App\Modules\Identity\Domain\Exceptions\CannotModifyOwnRolesException;
+use App\Modules\Identity\Domain\Exceptions\CannotModifySuperAdminException;
+use App\Modules\Identity\Domain\Exceptions\LastSuperAdminException;
 use App\Modules\Identity\Domain\Repositories\RoleRepositoryInterface;
+use App\Modules\Identity\Domain\Services\SuperAdminGuard;
 use App\Modules\Users\Domain\Exceptions\UserNotFoundException;
 use App\Modules\Users\Domain\Repositories\UserRepositoryInterface;
 use App\Shared\ActivityLog\Contracts\ActivityLoggerInterface;
@@ -20,6 +24,7 @@ class SyncUserRolesAction
         private readonly RoleRepositoryInterface $roleRepository,
         private readonly ActivityLoggerInterface $activityLogger,
         private readonly ResponseCacheInvalidatorInterface $cacheInvalidator,
+        private readonly SuperAdminGuard $superAdminGuard = new SuperAdminGuard,
     ) {}
 
     /**
@@ -27,18 +32,26 @@ class SyncUserRolesAction
      *
      * @throws UserNotFoundException
      * @throws CannotModifyOwnRolesException
+     * @throws CannotAssignSuperAdminRoleException
+     * @throws CannotModifySuperAdminException
+     * @throws LastSuperAdminException
      */
-    public function execute(int $userId, array $roleIds, ?int $actorId = null): User
+    public function execute(int $userId, array $roleIds, ?int $actorId = null, ?User $actor = null): User
     {
+        $effectiveActorId = $actor?->id ?? $actorId;
         $user = $this->userRepository->findById($userId);
 
         if (! $user) {
             throw new UserNotFoundException;
         }
 
-        if ($actorId !== null && $user->id === $actorId) {
+        if ($effectiveActorId !== null && $user->id === $effectiveActorId) {
             throw new CannotModifyOwnRolesException;
         }
+
+        $this->superAdminGuard->assertCanModifyUser($actor, $user);
+        $this->superAdminGuard->assertCanAssignRoles($actor, $roleIds);
+        $this->superAdminGuard->assertNotRemovingLastActiveSuperAdmin($user, nextRoleIds: $roleIds);
 
         $updatedUser = $this->roleRepository->syncUserRoles($user, $roleIds);
         $this->cacheInvalidator->clear();
@@ -63,14 +76,20 @@ class SyncUserRolesAction
      *
      * @throws UserNotFoundException
      * @throws CannotModifyOwnRolesException
+     * @throws CannotAssignSuperAdminRoleException
+     * @throws CannotModifySuperAdminException
+     * @throws LastSuperAdminException
      */
-    public function executeMany(array $userIds, array $roleIds, ?int $actorId = null): Collection
+    public function executeMany(array $userIds, array $roleIds, ?int $actorId = null, ?User $actor = null): Collection
     {
+        $effectiveActorId = $actor?->id ?? $actorId;
         $uniqueUserIds = array_values(array_unique(array_map('intval', $userIds)));
 
-        if ($actorId !== null && in_array($actorId, $uniqueUserIds, true)) {
+        if ($effectiveActorId !== null && in_array($effectiveActorId, $uniqueUserIds, true)) {
             throw new CannotModifyOwnRolesException;
         }
+
+        $this->superAdminGuard->assertCanAssignRoles($actor, $roleIds);
 
         /** @var Collection<int, User> $users */
         $users = collect();
@@ -81,6 +100,13 @@ class SyncUserRolesAction
             if (! $user) {
                 throw new UserNotFoundException;
             }
+
+            $this->superAdminGuard->assertCanModifyUser($actor, $user);
+            $this->superAdminGuard->assertNotRemovingLastActiveSuperAdmin(
+                target: $user,
+                nextRoleIds: $roleIds,
+                excludedUserIds: $uniqueUserIds,
+            );
 
             $users->push($user);
         }

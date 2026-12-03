@@ -2,12 +2,14 @@
 
 namespace App\Modules\Departments\Application\Actions;
 
+use App\Models\User;
 use App\Modules\Departments\Application\DTOs\DeactivateDepartmentResultDTO;
 use App\Modules\Departments\Domain\Exceptions\CannotDeactivateOwnDepartmentException;
 use App\Modules\Departments\Domain\Exceptions\DepartmentAlreadyDeactivatedException;
 use App\Modules\Departments\Domain\Exceptions\DepartmentHasActiveUsersException;
 use App\Modules\Departments\Domain\Exceptions\DepartmentNotFoundException;
 use App\Modules\Departments\Domain\Repositories\DepartmentRepositoryInterface;
+use App\Modules\Identity\Domain\Services\SuperAdminGuard;
 use App\Shared\ActivityLog\Contracts\ActivityLoggerInterface;
 use App\Shared\ActivityLog\DTOs\RecordActivityDTO;
 use App\Shared\ActivityLog\Enums\ActivityEvent;
@@ -17,6 +19,7 @@ class DeactivateDepartmentAction
     public function __construct(
         private readonly DepartmentRepositoryInterface $departmentRepository,
         private readonly ActivityLoggerInterface $activityLogger,
+        private readonly SuperAdminGuard $superAdminGuard = new SuperAdminGuard,
     ) {}
 
     /**
@@ -25,8 +28,13 @@ class DeactivateDepartmentAction
      * @throws CannotDeactivateOwnDepartmentException
      * @throws DepartmentHasActiveUsersException
      */
-    public function execute(int $id, bool $confirm = false, ?int $actorId = null): DeactivateDepartmentResultDTO
-    {
+    public function execute(
+        int $id,
+        bool $confirm = false,
+        ?int $actorId = null,
+        ?User $actor = null,
+    ): DeactivateDepartmentResultDTO {
+        $effectiveActorId = $actor?->id ?? $actorId;
         $department = $this->departmentRepository->findById($id);
 
         if (! $department) {
@@ -37,7 +45,11 @@ class DeactivateDepartmentAction
             throw new DepartmentAlreadyDeactivatedException;
         }
 
-        if ($actorId !== null && $this->departmentRepository->hasUser($department, $actorId)) {
+        if (
+            $effectiveActorId !== null
+            && ! $this->superAdminGuard->isSuperAdmin($actor)
+            && $this->departmentRepository->hasUser($department, $effectiveActorId)
+        ) {
             throw new CannotDeactivateOwnDepartmentException;
         }
 

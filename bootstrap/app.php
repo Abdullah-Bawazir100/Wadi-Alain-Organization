@@ -1,6 +1,7 @@
 <?php
 
 use App\Modules\Auth\Presentation\API\Middleware\EnsurePasswordChanged;
+use App\Modules\Auth\Presentation\API\Middleware\EnsureUserIsActive;
 use App\Shared\Exceptions\DomainException;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
@@ -24,6 +25,7 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->alias([
+            'user.active' => EnsureUserIsActive::class,
             'password.changed' => EnsurePasswordChanged::class,
             'role' => RoleMiddleware::class,
             'permission' => PermissionMiddleware::class,
