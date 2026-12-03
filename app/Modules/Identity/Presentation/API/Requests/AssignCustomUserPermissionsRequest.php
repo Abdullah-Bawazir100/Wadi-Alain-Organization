@@ -24,21 +24,8 @@ class AssignCustomUserPermissionsRequest extends FormRequest
             $normalized['role'] = trim($this->input('role'));
         }
 
-        if ($this->has('permissions') && is_string($this->input('permissions'))) {
-            $trimmed = trim($this->input('permissions'));
-
-            if (str_starts_with($trimmed, '[') && str_ends_with($trimmed, ']')) {
-                $decoded = json_decode($trimmed, true);
-
-                if (json_last_error() === JSON_ERROR_NONE && is_array($decoded)) {
-                    $normalized['permissions'] = $decoded;
-                }
-            } elseif ($trimmed !== '') {
-                $normalized['permissions'] = array_values(array_filter(
-                    array_map('trim', explode(',', $trimmed)),
-                    static fn (string $item): bool => $item !== ''
-                ));
-            }
+        if ($this->has('permissions')) {
+            $normalized['permissions'] = SystemPermission::normalizePermissionInput($this->input('permissions'));
         }
 
         if ($normalized !== []) {

@@ -17,6 +17,7 @@ use App\Modules\Identity\Presentation\API\Requests\UpdateRoleRequest;
 use App\Modules\Identity\Presentation\API\Resources\RoleResource;
 use App\Shared\Traits\ApiResponseTrait;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 
 class RoleController extends Controller
 {
@@ -61,7 +62,7 @@ class RoleController extends Controller
 
         return $this->success(
             data: new RoleResource($role),
-            message: 'تم إنشاء الدور بنجاح.',
+            message: 'تم إنشاء القالب بنجاح.',
             statusCode: 201
         );
     }
@@ -73,18 +74,28 @@ class RoleController extends Controller
 
         return $this->success(
             data: new RoleResource($updated),
-            message: 'تم تحديث بيانات الدور بنجاح.',
+            message: 'تم تحديث بيانات القالب بنجاح.',
             statusCode: 200
         );
     }
 
-    public function destroy(int $role): JsonResponse
+    public function destroy(int $role, Request $request): JsonResponse
     {
-        $this->deleteRoleAction->execute($role);
+        $result = $this->deleteRoleAction->execute(
+            id: $role,
+            confirm: $request->boolean('confirm'),
+        );
+
+        $message = $result->detachedUsersCount > 0
+            ? "تم حذف الدور وفك ارتباط {$result->detachedUsersCount} مستخدم بنجاح."
+            : 'تم حذف الدور بنجاح.';
 
         return $this->success(
-            data: null,
-            message: 'تم حذف الدور بنجاح.',
+            data: [
+                'deleted_role_id' => $result->roleId,
+                'detached_users_count' => $result->detachedUsersCount,
+            ],
+            message: $message,
             statusCode: 200
         );
     }

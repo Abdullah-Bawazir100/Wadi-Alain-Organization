@@ -118,7 +118,24 @@ class IdentityActionsTest extends TestCase
         } catch (RoleHasAssignedUsersException $exception) {
             $this->assertSame(409, $exception->getCode());
             $this->assertSame(2, $exception->usersCount);
+            $this->assertTrue($exception->errors()['requires_confirmation']);
         }
+
+        $confirmRepo = Mockery::mock(RoleRepositoryInterface::class);
+        $confirmRepo->shouldReceive('findById')->once()->with(3)->andReturn($role);
+        $confirmRepo->shouldReceive('countUsers')->once()->with($role)->andReturn(2);
+        $confirmRepo->shouldReceive('deleteWithUsers')->once()->with($role)->andReturn(2);
+
+        $confirmLogger = Mockery::mock(ActivityLoggerInterface::class);
+        $confirmLogger->shouldReceive('record')
+            ->once()
+            ->with(Mockery::on(fn (RecordActivityDTO $dto): bool => $dto->logName === 'roles'
+                && $dto->event === 'deleted'
+                && ($dto->properties['detached_users_count'] ?? null) === 2));
+
+        $result = (new DeleteRoleAction($confirmRepo, $confirmLogger))->execute(3, confirm: true);
+        $this->assertSame(3, $result->roleId);
+        $this->assertSame(2, $result->detachedUsersCount);
 
         $missingRepo = Mockery::mock(RoleRepositoryInterface::class);
         $missingRepo->shouldReceive('findById')->once()->with(999)->andReturn(null);

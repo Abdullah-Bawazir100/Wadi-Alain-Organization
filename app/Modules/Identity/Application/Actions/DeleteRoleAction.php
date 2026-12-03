@@ -2,6 +2,7 @@
 
 namespace App\Modules\Identity\Application\Actions;
 
+use App\Modules\Identity\Application\DTOs\DeleteRoleResultDTO;
 use App\Modules\Identity\Domain\Enums\SystemRole;
 use App\Modules\Identity\Domain\Exceptions\ProtectedRoleException;
 use App\Modules\Identity\Domain\Exceptions\RoleHasAssignedUsersException;
@@ -23,7 +24,7 @@ class DeleteRoleAction
      * @throws ProtectedRoleException
      * @throws RoleHasAssignedUsersException
      */
-    public function execute(int $id): void
+    public function execute(int $id, bool $confirm = false): DeleteRoleResultDTO
     {
         $role = $this->roleRepository->findById($id);
 
@@ -36,12 +37,32 @@ class DeleteRoleAction
         }
 
         $usersCount = $this->roleRepository->countUsers($role);
+        $displayName = $role->label ?: $role->name;
 
         if ($usersCount > 0) {
-            throw new RoleHasAssignedUsersException($usersCount);
-        }
+            if (! $confirm) {
+                throw new RoleHasAssignedUsersException($usersCount);
+            }
 
-        $displayName = $role->label ?: $role->name;
+            $detachedUsersCount = $this->roleRepository->deleteWithUsers($role);
+
+            $this->activityLogger->record(new RecordActivityDTO(
+                logName: 'roles',
+                event: ActivityEvent::DELETED->value,
+                description: "تم حذف الدور ({$displayName}) مع فك ارتباط {$detachedUsersCount} مستخدم.",
+                properties: [
+                    'role_id' => $role->id,
+                    'role_name' => $role->name,
+                    'detached_users_count' => $detachedUsersCount,
+                ],
+            ));
+
+            return new DeleteRoleResultDTO(
+                roleId: (int) $role->id,
+                roleName: $role->name,
+                detachedUsersCount: $detachedUsersCount,
+            );
+        }
 
         $this->roleRepository->delete($role);
 
@@ -54,5 +75,11 @@ class DeleteRoleAction
                 'role_name' => $role->name,
             ],
         ));
+
+        return new DeleteRoleResultDTO(
+            roleId: (int) $role->id,
+            roleName: $role->name,
+            detachedUsersCount: 0,
+        );
     }
 }

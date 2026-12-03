@@ -50,6 +50,7 @@ final readonly class CreateRoleDTO
             'label' => $this->label,
             'description' => $this->description,
             'is_system' => false,
+            'is_template' => true,
         ];
     }
 }

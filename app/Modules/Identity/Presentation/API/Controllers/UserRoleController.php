@@ -41,15 +41,15 @@ class UserRoleController extends Controller
 
     public function assignTemplate(AssignRoleTemplateRequest $request): JsonResponse
     {
-        $updatedUser = $this->syncUserRolesAction->execute(
-            userId: (int) $request->validated('user_id'),
+        $updatedUsers = $this->syncUserRolesAction->executeMany(
+            userIds: $request->resolvedUserIds(),
             roleIds: $request->resolvedRoleIds(),
             actorId: $request->user()?->id,
         );
 
         return $this->success(
-            data: new UserResource($updatedUser),
-            message: 'تم إسناد قالب الصلاحيات للمستخدم بنجاح.',
+            data: UserResource::collection($updatedUsers)->resolve($request),
+            message: 'تم إسناد قوالب الصلاحيات بنجاح.',
             statusCode: 200
         );
     }

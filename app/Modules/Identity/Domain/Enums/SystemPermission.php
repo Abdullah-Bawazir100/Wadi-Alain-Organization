@@ -138,4 +138,92 @@ enum SystemPermission: string
     {
         return array_map(static fn (self $case): string => $case->value, self::cases());
     }
+
+    /**
+     * Return all permission names belonging to a module group (accepts underscore or hyphen group keys).
+     *
+     * @return list<string>
+     */
+    public static function valuesForGroup(string $group): array
+    {
+        $normalizedGroup = str_replace('-', '_', mb_strtolower(trim($group)));
+
+        if ($normalizedGroup === '*') {
+            return self::values();
+        }
+
+        $matched = [];
+
+        foreach (self::cases() as $case) {
+            if ($case->group() === $normalizedGroup) {
+                $matched[] = $case->value;
+            }
+        }
+
+        return $matched;
+    }
+
+    /**
+     * Parse form-data / JSON permission input and expand module shorthands like "users.*" or "users".
+     */
+    public static function normalizePermissionInput(mixed $raw): mixed
+    {
+        $items = $raw;
+
+        if (is_string($raw)) {
+            $trimmed = trim($raw);
+
+            if ($trimmed === '') {
+                return [];
+            }
+
+            if (str_starts_with($trimmed, '[') && str_ends_with($trimmed, ']')) {
+                $decoded = json_decode($trimmed, true);
+
+                if (json_last_error() === JSON_ERROR_NONE && is_array($decoded)) {
+                    $items = $decoded;
+                } else {
+                    return $raw;
+                }
+            } else {
+                $items = array_values(array_filter(
+                    array_map('trim', explode(',', $trimmed)),
+                    static fn (string $part): bool => $part !== ''
+                ));
+            }
+        }
+
+        if (! is_array($items)) {
+            return $raw;
+        }
+
+        $expanded = [];
+        $usedShorthand = false;
+
+        foreach ($items as $item) {
+            if (! is_string($item)) {
+                $expanded[] = $item;
+
+                continue;
+            }
+
+            $clean = trim($item);
+            $groupCandidate = str_ends_with($clean, '.*')
+                ? substr($clean, 0, -2)
+                : $clean;
+
+            $groupPermissions = self::valuesForGroup($groupCandidate);
+
+            if ($groupPermissions !== []) {
+                $usedShorthand = true;
+                array_push($expanded, ...$groupPermissions);
+
+                continue;
+            }
+
+            $expanded[] = $clean;
+        }
+
+        return $usedShorthand ? array_values(array_unique($expanded, SORT_REGULAR)) : $expanded;
+    }
 }

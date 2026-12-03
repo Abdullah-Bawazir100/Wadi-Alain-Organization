@@ -32,15 +32,12 @@ class User extends Authenticatable
         'image',
         'password',
         'is_active',
-        'custom_role_name',
-        'has_custom_permissions',
         'must_change_password',
         'last_login_at',
     ];
 
     protected $attributes = [
         'is_active' => true,
-        'has_custom_permissions' => false,
         'must_change_password' => true,
     ];
 
@@ -65,7 +62,6 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'last_login_at' => 'datetime',
             'is_active' => 'boolean',
-            'has_custom_permissions' => 'boolean',
             'must_change_password' => 'boolean',
             'password' => 'hashed',
         ];
