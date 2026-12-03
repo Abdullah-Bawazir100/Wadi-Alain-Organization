@@ -7,7 +7,7 @@ use App\Modules\Identity\Domain\Enums\SystemPermission;
 use Illuminate\Support\Facades\Route;
 use Spatie\ResponseCache\Middlewares\CacheResponse;
 
-Route::middleware(['auth:sanctum', 'password.changed'])->group(function () {
+Route::middleware(['auth:sanctum', 'user.active', 'password.changed'])->group(function () {
     Route::get('activity-logs/stats/weekly', WeeklyActivityLogStatsController::class)
         ->middleware(['permission:'.SystemPermission::ACTIVITY_LOGS_VIEW_STATS->value, CacheResponse::for(lifetime: 120)]);
     Route::get('activity-logs/stats', ActivityLogStatsController::class)

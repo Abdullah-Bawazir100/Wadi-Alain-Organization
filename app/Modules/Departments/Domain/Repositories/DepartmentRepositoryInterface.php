@@ -44,9 +44,18 @@ interface DepartmentRepositoryInterface
      */
     public function activateWithUsers(Department $department): array;
 
-    public function getStats(): DepartmentStatsDTO;
+    /**
+     * @param  list<int>|null  $allowedDepartmentIds
+     */
+    public function getStats(?array $allowedDepartmentIds = null): DepartmentStatsDTO;
 
-    public function getUsersStats(): Collection;
+    /**
+     * @param  list<int>|null  $allowedDepartmentIds
+     */
+    public function getUsersStats(?array $allowedDepartmentIds = null): Collection;
 
-    public function getAllWithUsers(): Collection;
+    /**
+     * @param  list<int>|null  $allowedDepartmentIds
+     */
+    public function getAllWithUsers(?array $allowedDepartmentIds = null): Collection;
 }

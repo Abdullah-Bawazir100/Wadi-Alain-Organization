@@ -405,14 +405,25 @@ class DepartmentApiTest extends TestCase
             ->getJson('/api/v1/auth/me')
             ->assertOk();
 
-        // 3. User belonging to a department cannot deactivate the department they work in
+        // 3. Regular user with departments.deactivate still cannot deactivate a department they work in
         $ownDepartment = Department::factory()->active()->create(['name' => 'قسم الإدارة']);
-        $this->authUser->departments()->attach($ownDepartment->id, ['is_active' => true]);
-        Sanctum::actingAs($this->authUser->fresh(), ['*']);
+        $regularAdmin = User::withoutEvents(
+            fn () => User::factory()->active()->forDepartment($ownDepartment, isActiveInDepartment: true)->create(['must_change_password' => false])
+        );
+        $regularAdmin->givePermissionTo('departments.deactivate');
+        Sanctum::actingAs($regularAdmin->fresh(), ['*']);
 
         $this->deleteJson("/api/v1/departments/{$ownDepartment->id}?confirm=true")
             ->assertConflict()
             ->assertJsonPath('message', 'لا يمكنك إيقاف قسم تعمل فيه.');
+
+        // 4. Super Admin CAN bypass the own-department guard and deactivate it with confirmation
+        $this->authUser->departments()->attach($ownDepartment->id, ['is_active' => true]);
+        Sanctum::actingAs($this->authUser->fresh(), ['*']);
+
+        $this->deleteJson("/api/v1/departments/{$ownDepartment->id}?confirm=true")
+            ->assertOk()
+            ->assertJsonPath('data.is_active', false);
     }
 
     public function test_can_fetch_all_departments_with_their_associated_users(): void

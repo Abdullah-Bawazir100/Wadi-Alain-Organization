@@ -30,6 +30,7 @@ class UserRoleController extends Controller
             userId: $user,
             roleIds: $roleIds,
             actorId: $request->user()?->id,
+            actor: $request->user(),
         );
 
         return $this->success(
@@ -45,6 +46,7 @@ class UserRoleController extends Controller
             userIds: $request->resolvedUserIds(),
             roleIds: $request->resolvedRoleIds(),
             actorId: $request->user()?->id,
+            actor: $request->user(),
         );
 
         return $this->success(
@@ -66,6 +68,7 @@ class UserRoleController extends Controller
             roleName: (string) $validated['role'],
             permissions: $permissions,
             actorId: $request->user()?->id,
+            actor: $request->user(),
         );
 
         return $this->success(

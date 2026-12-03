@@ -10,6 +10,7 @@ use App\Modules\Identity\Domain\Repositories\RoleRepositoryInterface;
 use App\Shared\ActivityLog\Contracts\ActivityLoggerInterface;
 use App\Shared\ActivityLog\DTOs\RecordActivityDTO;
 use App\Shared\ActivityLog\Enums\ActivityEvent;
+use App\Shared\Cache\Contracts\ResponseCacheInvalidatorInterface;
 use Spatie\Permission\Models\Role;
 
 class UpdateRoleAction
@@ -17,6 +18,7 @@ class UpdateRoleAction
     public function __construct(
         private readonly RoleRepositoryInterface $roleRepository,
         private readonly ActivityLoggerInterface $activityLogger,
+        private readonly ResponseCacheInvalidatorInterface $cacheInvalidator,
     ) {}
 
     /**
@@ -46,6 +48,7 @@ class UpdateRoleAction
             $dto->addPermissions,
             $dto->removePermissions,
         );
+        $this->cacheInvalidator->clear();
         $displayName = $updated->label ?: $updated->name;
 
         $this->activityLogger->record(new RecordActivityDTO(

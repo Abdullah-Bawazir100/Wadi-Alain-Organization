@@ -11,8 +11,11 @@ class GetDepartmentsWithUsersAction
         private readonly DepartmentRepositoryInterface $departmentRepository,
     ) {}
 
-    public function execute(): Collection
+    /**
+     * @param  list<int>|null  $allowedDepartmentIds
+     */
+    public function execute(?array $allowedDepartmentIds = null): Collection
     {
-        return $this->departmentRepository->getAllWithUsers();
+        return $this->departmentRepository->getAllWithUsers($allowedDepartmentIds);
     }
 }

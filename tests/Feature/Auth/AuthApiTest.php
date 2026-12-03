@@ -61,9 +61,13 @@ class AuthApiTest extends TestCase
             ->assertJsonPath('errors.code', 'PASSWORD_CHANGE_REQUIRED');
 
         $this->withToken($restrictedToken)
-            ->getJson('/api/user')
+            ->getJson('/api/v1/departments')
             ->assertForbidden()
             ->assertJsonPath('errors.code', 'PASSWORD_CHANGE_REQUIRED');
+
+        $this->withToken($restrictedToken)
+            ->getJson('/api/user')
+            ->assertNotFound();
 
         // 4a. Email is REQUIRED on first password change when user has no email yet
         $this->withToken($restrictedToken)

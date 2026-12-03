@@ -30,6 +30,18 @@ class DepartmentRepositoryImplementation implements DepartmentRepositoryInterfac
     {
         return Department::query()
             ->when(
+                $filter->allowedDepartmentIds !== null,
+                function (Builder $query) use ($filter): void {
+                    if ($filter->allowedDepartmentIds === []) {
+                        $query->whereRaw('1 = 0');
+
+                        return;
+                    }
+
+                    $query->whereIn('departments.id', $filter->allowedDepartmentIds);
+                }
+            )
+            ->when(
                 $filter->status === DepartmentFilterDTO::STATUS_ACTIVE,
                 fn (Builder $query) => $query->where('is_active', true)
             )
@@ -153,9 +165,20 @@ class DepartmentRepositoryImplementation implements DepartmentRepositoryInterfac
         });
     }
 
-    public function getStats(): DepartmentStatsDTO
+    /**
+     * @param  list<int>|null  $allowedDepartmentIds
+     */
+    public function getStats(?array $allowedDepartmentIds = null): DepartmentStatsDTO
     {
+        if ($allowedDepartmentIds === []) {
+            return new DepartmentStatsDTO(total: 0, active: 0, inactive: 0);
+        }
+
         $stats = Department::query()
+            ->when(
+                $allowedDepartmentIds !== null,
+                fn (Builder $query) => $query->whereIn('departments.id', $allowedDepartmentIds)
+            )
             ->selectRaw('
                 COUNT(*) as total,
                 COALESCE(SUM(CASE WHEN is_active = 1 THEN 1 ELSE 0 END), 0) as active,
@@ -170,9 +193,20 @@ class DepartmentRepositoryImplementation implements DepartmentRepositoryInterfac
         );
     }
 
-    public function getUsersStats(): Collection
+    /**
+     * @param  list<int>|null  $allowedDepartmentIds
+     */
+    public function getUsersStats(?array $allowedDepartmentIds = null): Collection
     {
+        if ($allowedDepartmentIds === []) {
+            return new Collection;
+        }
+
         return Department::query()
+            ->when(
+                $allowedDepartmentIds !== null,
+                fn (Builder $query) => $query->whereIn('departments.id', $allowedDepartmentIds)
+            )
             ->select(['id', 'name', 'is_active'])
             ->withCount('users')
             ->orderByDesc('users_count')
@@ -180,9 +214,20 @@ class DepartmentRepositoryImplementation implements DepartmentRepositoryInterfac
             ->get();
     }
 
-    public function getAllWithUsers(): Collection
+    /**
+     * @param  list<int>|null  $allowedDepartmentIds
+     */
+    public function getAllWithUsers(?array $allowedDepartmentIds = null): Collection
     {
+        if ($allowedDepartmentIds === []) {
+            return new Collection;
+        }
+
         return Department::query()
+            ->when(
+                $allowedDepartmentIds !== null,
+                fn (Builder $query) => $query->whereIn('departments.id', $allowedDepartmentIds)
+            )
             ->with([
                 'users' => fn ($query) => $query->orderByDesc('users.id'),
             ])

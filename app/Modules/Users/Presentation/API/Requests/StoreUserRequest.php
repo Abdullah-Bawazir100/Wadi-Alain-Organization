@@ -135,7 +135,9 @@ class StoreUserRequest extends FormRequest
             'role_ids.*' => [
                 'integer',
                 'distinct',
-                Rule::exists('roles', 'id')->where('guard_name', SystemPermission::GUARD),
+                Rule::exists('roles', 'id')
+                    ->where('guard_name', SystemPermission::GUARD)
+                    ->where('is_template', true),
             ],
             'is_active' => ['sometimes', 'boolean'],
         ];

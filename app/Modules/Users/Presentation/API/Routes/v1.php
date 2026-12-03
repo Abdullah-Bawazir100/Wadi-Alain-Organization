@@ -19,7 +19,7 @@ Route::get('users/{user}/attachments/{attachment}/file', [UserAttachmentControll
     ->whereNumber(['user', 'attachment'])
     ->name('users.attachments.file');
 
-Route::middleware(['auth:sanctum', 'password.changed'])->group(function () {
+Route::middleware(['auth:sanctum', 'user.active', 'password.changed'])->group(function () {
     // Cached read endpoints (2 minutes) — permission middleware runs BEFORE cache
     Route::get('users/stats', UserStatsController::class)
         ->middleware(['permission:'.SystemPermission::USERS_VIEW_STATS->value, CacheResponse::for(lifetime: 120)]);
