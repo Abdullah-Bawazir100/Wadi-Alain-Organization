@@ -3,6 +3,7 @@
 namespace App\Modules\Users\Presentation\API\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Modules\Auth\Domain\Services\UserDepartmentAccessGuard;
 use App\Modules\Users\Application\Actions\ActivateUserAction;
 use App\Modules\Users\Application\Actions\CreateUserAction;
 use App\Modules\Users\Application\Actions\DeactivateUserAction;
@@ -34,11 +35,17 @@ class UserController extends Controller
         private readonly DeactivateUserAction $deactivateUserAction,
         private readonly ActivateUserAction $activateUserAction,
         private readonly ServeUserImageAction $serveUserImageAction,
+        private readonly UserDepartmentAccessGuard $userDepartmentAccessGuard = new UserDepartmentAccessGuard,
     ) {}
 
     public function index(IndexUserRequest $request): JsonResponse
     {
         $filter = UserFilterDTO::fromArray($request->validated());
+
+        if ($filter->departmentId !== null) {
+            $this->userDepartmentAccessGuard->assertCanAccessDepartment($request->user(), $filter->departmentId);
+        }
+
         $users = $this->getUsersAction->execute($filter);
 
         return $this->paginated(
@@ -55,6 +62,11 @@ class UserController extends Controller
             ...$request->validated(),
             'status' => UserFilterDTO::STATUS_ACTIVE,
         ]);
+
+        if ($filter->departmentId !== null) {
+            $this->userDepartmentAccessGuard->assertCanAccessDepartment($request->user(), $filter->departmentId);
+        }
+
         $users = $this->getUsersAction->execute($filter);
 
         return $this->paginated(
@@ -71,6 +83,11 @@ class UserController extends Controller
             ...$request->validated(),
             'status' => UserFilterDTO::STATUS_INACTIVE,
         ]);
+
+        if ($filter->departmentId !== null) {
+            $this->userDepartmentAccessGuard->assertCanAccessDepartment($request->user(), $filter->departmentId);
+        }
+
         $users = $this->getUsersAction->execute($filter);
 
         return $this->paginated(
