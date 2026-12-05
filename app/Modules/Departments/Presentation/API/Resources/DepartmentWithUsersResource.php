@@ -22,10 +22,10 @@ class DepartmentWithUsersResource extends JsonResource
             'users' => $this->whenLoaded(
                 'users',
                 fn (): array => $this->users->map(function ($user) use ($request): array {
-                    return [
-                        ...(new UserResource($user))->resolve($request),
-                        'is_active_in_department' => (bool) ($user->pivot?->is_active ?? true),
-                    ];
+                    $resolvedUser = (new UserResource($user))->resolve($request);
+                    $resolvedUser['is_active'] = (bool) ($user->pivot?->is_active ?? true);
+
+                    return $resolvedUser;
                 })->values()->all()
             ),
             'created_at' => $this->created_at?->toISOString(),

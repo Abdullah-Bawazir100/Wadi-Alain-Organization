@@ -5,10 +5,12 @@ namespace App\Modules\Auth\Application\Actions;
 use App\Modules\Auth\Application\DTOs\LoginDTO;
 use App\Modules\Auth\Application\DTOs\LoginResultDTO;
 use App\Modules\Auth\Domain\Exceptions\AccountDeactivatedException;
+use App\Modules\Auth\Domain\Exceptions\DepartmentDeactivatedException;
 use App\Modules\Auth\Domain\Exceptions\InvalidCredentialsException;
 use App\Modules\Auth\Domain\Exceptions\TooManyLoginAttemptsException;
 use App\Modules\Auth\Domain\Repositories\AuthRepositoryInterface;
 use App\Modules\Auth\Domain\Services\LoginRateLimiterInterface;
+use App\Modules\Auth\Domain\Services\UserDepartmentAccessGuard;
 use App\Shared\ActivityLog\Contracts\ActivityLoggerInterface;
 use App\Shared\ActivityLog\DTOs\RecordActivityDTO;
 use App\Shared\ActivityLog\Enums\ActivityEvent;
@@ -23,12 +25,14 @@ class LoginAction
         private readonly Hasher $hasher,
         private readonly ActivityLoggerInterface $activityLogger,
         private readonly LoginRateLimiterInterface $loginRateLimiter,
+        private readonly UserDepartmentAccessGuard $userDepartmentAccessGuard = new UserDepartmentAccessGuard,
     ) {}
 
     /**
      * @throws TooManyLoginAttemptsException
      * @throws InvalidCredentialsException
      * @throws AccountDeactivatedException
+     * @throws DepartmentDeactivatedException
      */
     public function execute(LoginDTO $dto): LoginResultDTO
     {
@@ -70,6 +74,8 @@ class LoginAction
         if (! $user->is_active) {
             throw new AccountDeactivatedException;
         }
+
+        $this->userDepartmentAccessGuard->assertHasActiveDepartmentAccess($user);
 
         $this->loginRateLimiter->clear($throttleKey);
 

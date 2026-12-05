@@ -75,9 +75,9 @@ class DepartmentController extends Controller
         );
     }
 
-    public function show(int $department): JsonResponse
+    public function show(int $department, Request $request): JsonResponse
     {
-        $foundDepartment = $this->findDepartmentByIdAction->execute($department);
+        $foundDepartment = $this->findDepartmentByIdAction->execute($department, $request->user());
 
         return $this->success(
             data: new DepartmentResource($foundDepartment),
@@ -89,7 +89,7 @@ class DepartmentController extends Controller
     public function update(int $department, UpdateDepartmentRequest $request): JsonResponse
     {
         $dto = UpdateDepartmentDTO::fromArray($request->validated());
-        $updatedDepartment = $this->updateDepartmentAction->execute($department, $dto);
+        $updatedDepartment = $this->updateDepartmentAction->execute($department, $dto, $request->user());
 
         return $this->success(
             data: new DepartmentResource($updatedDepartment),
@@ -143,6 +143,7 @@ class DepartmentController extends Controller
         $result = $this->activateDepartmentAction->execute(
             id: $department,
             activateUsers: $request->shouldActivateUsers(),
+            actor: $request->user(),
         );
 
         $message = $result->activatedUsersCount > 0

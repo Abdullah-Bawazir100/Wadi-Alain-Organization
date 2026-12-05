@@ -424,6 +424,163 @@ class DepartmentApiTest extends TestCase
         $this->deleteJson("/api/v1/departments/{$ownDepartment->id}?confirm=true")
             ->assertOk()
             ->assertJsonPath('data.is_active', false);
+
+        // 5. Super Admin remains unrestricted even after deactivating their own department
+        $this->getJson('/api/v1/auth/me')->assertOk();
+        $this->getJson("/api/v1/departments/{$ownDepartment->id}")->assertOk();
+    }
+
+    public function test_deactivated_department_blocks_single_department_employee_completely_and_blocks_multi_department_employee_from_deactivated_department_only(): void
+    {
+        $salesDept = Department::factory()->active()->create(['name' => 'قسم المبيعات']);
+        $techDept = Department::factory()->active()->create(['name' => 'قسم التقنية']);
+
+        // Employee One: works in BOTH Sales and Tech
+        $employeeOne = User::withoutEvents(
+            fn () => User::factory()
+                ->active()
+                ->forDepartment($salesDept, isActiveInDepartment: true)
+                ->forDepartment($techDept, isActiveInDepartment: true)
+                ->create([
+                    'phone' => '775111001',
+                    'user_name' => '775111001',
+                    'password' => 'StrongPass99',
+                    'must_change_password' => false,
+                ])
+        );
+        $employeeOne->givePermissionTo([
+            'departments.view',
+            'departments.update',
+            'departments.activate',
+            'users.view',
+        ]);
+
+        // Employee Two: works ONLY in Sales
+        $employeeTwo = User::withoutEvents(
+            fn () => User::factory()
+                ->active()
+                ->forDepartment($salesDept, isActiveInDepartment: true)
+                ->create([
+                    'phone' => '775111002',
+                    'user_name' => '775111002',
+                    'password' => 'StrongPass99',
+                    'must_change_password' => false,
+                ])
+        );
+        $employeeTwo->givePermissionTo([
+            'departments.view',
+            'users.view',
+            'activity-logs.view',
+            'roles.view',
+        ]);
+
+        $employeeOneToken = $employeeOne->createToken('web', ['*'])->plainTextToken;
+        $employeeTwoToken = $employeeTwo->createToken('web', ['*'])->plainTextToken;
+
+        // Deactivate Sales department along with its active employees
+        $this->patchJson("/api/v1/departments/{$salesDept->id}/deactivate?confirm=true")
+            ->assertOk()
+            ->assertJsonPath('message', 'تم إيقاف القسم وإيقاف 2 موظف تابع له بنجاح.');
+
+        // --- A. Employee Two (ONLY in Sales) is blocked from seeing anything in the system ---
+        auth()->forgetGuards();
+
+        $expectedSingleDeptMessage = 'القسم الذي تعمل فيه (قسم المبيعات) موقف حالياً، لا يمكنك الوصول إلى النظام يرجى التواصل مع الإدارة.';
+
+        $this->withToken($employeeTwoToken)
+            ->getJson('/api/v1/auth/me')
+            ->assertForbidden()
+            ->assertJsonPath('success', false)
+            ->assertJsonPath('message', $expectedSingleDeptMessage)
+            ->assertJsonPath('errors.code', 'DEPARTMENT_DEACTIVATED')
+            ->assertJsonPath('errors.departments.0', [
+                'id' => $salesDept->id,
+                'name' => 'قسم المبيعات',
+            ]);
+
+        $this->withToken($employeeTwoToken)->getJson('/api/v1/departments')
+            ->assertForbidden()
+            ->assertJsonPath('errors.code', 'DEPARTMENT_DEACTIVATED');
+
+        $this->withToken($employeeTwoToken)->getJson('/api/v1/users')
+            ->assertForbidden()
+            ->assertJsonPath('errors.code', 'DEPARTMENT_DEACTIVATED');
+
+        $this->withToken($employeeTwoToken)->getJson('/api/v1/activity-logs')
+            ->assertForbidden()
+            ->assertJsonPath('errors.code', 'DEPARTMENT_DEACTIVATED');
+
+        $this->withToken($employeeTwoToken)->getJson('/api/v1/roles')
+            ->assertForbidden()
+            ->assertJsonPath('errors.code', 'DEPARTMENT_DEACTIVATED');
+
+        // Also blocked from logging in while their department is deactivated
+        $this->postJson('/api/v1/auth/login', [
+            'user_name' => '775111002',
+            'password' => 'StrongPass99',
+        ])->assertForbidden()
+            ->assertJsonPath('message', $expectedSingleDeptMessage)
+            ->assertJsonPath('errors.code', 'DEPARTMENT_DEACTIVATED');
+
+        // Still allowed to logout cleanly
+        $this->withToken($employeeTwoToken)->postJson('/api/v1/auth/logout')->assertOk();
+
+        // --- B. Employee One (Sales + Tech) continues working normally, EXCEPT cannot access deactivated Sales ---
+        auth()->forgetGuards();
+
+        $this->withToken($employeeOneToken)->getJson('/api/v1/auth/me')->assertOk();
+        $this->withToken($employeeOneToken)->getJson('/api/v1/departments')->assertOk();
+        $this->withToken($employeeOneToken)->getJson("/api/v1/departments/{$techDept->id}")->assertOk();
+        $this->withToken($employeeOneToken)->getJson("/api/v1/users?department_id={$techDept->id}")->assertOk();
+
+        $expectedSpecificDeptMessage = 'القسم الذي تعمل فيه (قسم المبيعات) موقف حالياً، لا يمكنك الوصول إليه يرجى التواصل مع الإدارة.';
+
+        $this->withToken($employeeOneToken)
+            ->getJson("/api/v1/departments/{$salesDept->id}")
+            ->assertForbidden()
+            ->assertJsonPath('message', $expectedSpecificDeptMessage)
+            ->assertJsonPath('errors.code', 'DEPARTMENT_DEACTIVATED');
+
+        $this->withToken($employeeOneToken)
+            ->getJson("/api/v1/users?department_id={$salesDept->id}")
+            ->assertForbidden()
+            ->assertJsonPath('message', $expectedSpecificDeptMessage)
+            ->assertJsonPath('errors.code', 'DEPARTMENT_DEACTIVATED');
+
+        $this->withToken($employeeOneToken)
+            ->patchJson("/api/v1/departments/{$salesDept->id}", ['description' => 'محاولة تعديل'])
+            ->assertForbidden()
+            ->assertJsonPath('errors.code', 'DEPARTMENT_DEACTIVATED');
+
+        $this->withToken($employeeOneToken)
+            ->patchJson("/api/v1/departments/{$salesDept->id}/activate?activate_users=true")
+            ->assertForbidden()
+            ->assertJsonPath('errors.code', 'DEPARTMENT_DEACTIVATED');
+
+        // --- C. If Tech is ALSO deactivated, Employee One is now blocked from the entire system ---
+        Sanctum::actingAs($this->authUser->fresh(), ['*']);
+        $this->patchJson("/api/v1/departments/{$techDept->id}/deactivate?confirm=true")->assertOk();
+
+        auth()->forgetGuards();
+        $this->withToken($employeeOneToken)
+            ->getJson('/api/v1/auth/me')
+            ->assertForbidden()
+            ->assertJsonPath('message', 'جميع الأقسام التي تعمل فيها موقفة حالياً، لا يمكنك الوصول إلى النظام يرجى التواصل مع الإدارة.')
+            ->assertJsonPath('errors.code', 'DEPARTMENT_DEACTIVATED')
+            ->assertJsonCount(2, 'errors.departments');
+
+        // --- D. Reactivating Sales WITH activate_users=true restores access for both employees immediately ---
+        Sanctum::actingAs($this->authUser->fresh(), ['*']);
+        $this->patchJson("/api/v1/departments/{$salesDept->id}/activate?activate_users=true")->assertOk();
+
+        auth()->forgetGuards();
+        $this->withToken($employeeOneToken)->getJson('/api/v1/auth/me')->assertOk();
+        $this->withToken($employeeOneToken)->getJson("/api/v1/departments/{$salesDept->id}")->assertOk();
+
+        $this->postJson('/api/v1/auth/login', [
+            'user_name' => '775111002',
+            'password' => 'StrongPass99',
+        ])->assertOk();
     }
 
     public function test_can_fetch_all_departments_with_their_associated_users(): void
@@ -466,14 +623,16 @@ class DepartmentApiTest extends TestCase
             collect($departmentsById[$tech->id]['users'])->pluck('id')->all()
         );
         $this->assertSame('سالم المبرمج', $departmentsById[$tech->id]['users'][0]['name']);
-        $this->assertFalse($departmentsById[$tech->id]['users'][0]['is_active_in_department']);
-        $this->assertTrue($departmentsById[$tech->id]['users'][1]['is_active_in_department']);
+        $this->assertFalse($departmentsById[$tech->id]['users'][0]['is_active']);
+        $this->assertTrue($departmentsById[$tech->id]['users'][1]['is_active']);
+        $this->assertArrayNotHasKey('is_active_in_department', $departmentsById[$tech->id]['users'][0]);
         $this->assertArrayNotHasKey('departments', $departmentsById[$tech->id]['users'][0]);
 
         $this->assertSame('قسم الموارد البشرية', $departmentsById[$hr->id]['name']);
         $this->assertFalse($departmentsById[$hr->id]['is_active']);
         $this->assertSame(1, $departmentsById[$hr->id]['users_count']);
         $this->assertSame([$hrUser->id], collect($departmentsById[$hr->id]['users'])->pluck('id')->all());
+        $this->assertFalse($departmentsById[$hr->id]['users'][0]['is_active']);
 
         $this->assertSame('قسم التخطيط', $departmentsById[$empty->id]['name']);
         $this->assertSame(0, $departmentsById[$empty->id]['users_count']);

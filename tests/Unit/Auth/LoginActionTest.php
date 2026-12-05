@@ -6,10 +6,12 @@ use App\Models\User;
 use App\Modules\Auth\Application\Actions\LoginAction;
 use App\Modules\Auth\Application\DTOs\LoginDTO;
 use App\Modules\Auth\Domain\Exceptions\AccountDeactivatedException;
+use App\Modules\Auth\Domain\Exceptions\DepartmentDeactivatedException;
 use App\Modules\Auth\Domain\Exceptions\InvalidCredentialsException;
 use App\Modules\Auth\Domain\Exceptions\TooManyLoginAttemptsException;
 use App\Modules\Auth\Domain\Repositories\AuthRepositoryInterface;
 use App\Modules\Auth\Domain\Services\LoginRateLimiterInterface;
+use App\Modules\Auth\Domain\Services\UserDepartmentAccessGuard;
 use App\Shared\ActivityLog\Contracts\ActivityLoggerInterface;
 use App\Shared\ActivityLog\DTOs\RecordActivityDTO;
 use Illuminate\Contracts\Hashing\Hasher;
@@ -113,6 +115,39 @@ class LoginActionTest extends TestCase
         $action = new LoginAction($repository, $hasher, $logger, $rateLimiter);
 
         $this->expectException(AccountDeactivatedException::class);
+        $this->expectExceptionCode(403);
+
+        $action->execute(new LoginDTO('771234567', 'correct-pass'));
+    }
+
+    public function test_login_throws_403_when_all_user_departments_are_deactivated(): void
+    {
+        $user = new User;
+        $user->setRawAttributes(['name' => 'موظف', 'password' => 'hashed-pass', 'is_active' => true]);
+
+        $repository = Mockery::mock(AuthRepositoryInterface::class);
+        $repository->shouldReceive('findByIdentifier')->once()->with('771234567')->andReturn($user);
+
+        $hasher = Mockery::mock(Hasher::class);
+        $hasher->shouldReceive('check')->once()->with('correct-pass', 'hashed-pass')->andReturn(true);
+
+        $logger = Mockery::mock(ActivityLoggerInterface::class);
+        $logger->shouldNotReceive('record');
+
+        $rateLimiter = Mockery::mock(LoginRateLimiterInterface::class);
+        $rateLimiter->shouldReceive('isLocked')->once()->andReturn(false);
+
+        $departmentGuard = Mockery::mock(UserDepartmentAccessGuard::class);
+        $departmentGuard->shouldReceive('assertHasActiveDepartmentAccess')
+            ->once()
+            ->with($user)
+            ->andThrow(DepartmentDeactivatedException::allDepartmentsDeactivated([
+                ['id' => 4, 'name' => 'قسم المبيعات'],
+            ]));
+
+        $action = new LoginAction($repository, $hasher, $logger, $rateLimiter, $departmentGuard);
+
+        $this->expectException(DepartmentDeactivatedException::class);
         $this->expectExceptionCode(403);
 
         $action->execute(new LoginDTO('771234567', 'correct-pass'));

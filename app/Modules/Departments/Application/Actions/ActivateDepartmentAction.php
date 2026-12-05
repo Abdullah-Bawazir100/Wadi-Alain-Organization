@@ -2,6 +2,9 @@
 
 namespace App\Modules\Departments\Application\Actions;
 
+use App\Models\User;
+use App\Modules\Auth\Domain\Exceptions\DepartmentDeactivatedException;
+use App\Modules\Auth\Domain\Services\UserDepartmentAccessGuard;
 use App\Modules\Departments\Application\DTOs\ActivateDepartmentResultDTO;
 use App\Modules\Departments\Domain\Exceptions\DepartmentAlreadyActiveException;
 use App\Modules\Departments\Domain\Exceptions\DepartmentNotFoundException;
@@ -15,19 +18,23 @@ class ActivateDepartmentAction
     public function __construct(
         private readonly DepartmentRepositoryInterface $departmentRepository,
         private readonly ActivityLoggerInterface $activityLogger,
+        private readonly UserDepartmentAccessGuard $userDepartmentAccessGuard = new UserDepartmentAccessGuard,
     ) {}
 
     /**
      * @throws DepartmentNotFoundException
+     * @throws DepartmentDeactivatedException
      * @throws DepartmentAlreadyActiveException
      */
-    public function execute(int $id, bool $activateUsers = false): ActivateDepartmentResultDTO
+    public function execute(int $id, bool $activateUsers = false, ?User $actor = null): ActivateDepartmentResultDTO
     {
         $department = $this->departmentRepository->findById($id);
 
         if (! $department) {
             throw new DepartmentNotFoundException;
         }
+
+        $this->userDepartmentAccessGuard->assertCanAccessDepartment($actor, (int) $department->id);
 
         if ($department->is_active) {
             throw new DepartmentAlreadyActiveException;

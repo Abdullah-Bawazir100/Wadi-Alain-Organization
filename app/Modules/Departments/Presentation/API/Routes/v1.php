@@ -30,16 +30,20 @@ Route::middleware(['auth:sanctum', 'user.active', 'password.changed'])->group(fu
     Route::post('departments', [DepartmentController::class, 'store'])
         ->name('departments.store')
         ->middleware('permission:'.SystemPermission::DEPARTMENTS_CREATE->value);
+
     Route::match(['put', 'patch'], 'departments/{department}', [DepartmentController::class, 'update'])
         ->whereNumber('department')
         ->name('departments.update')
         ->middleware('permission:'.SystemPermission::DEPARTMENTS_UPDATE->value);
+
     Route::patch('departments/{department}/activate', [DepartmentController::class, 'activate'])
         ->whereNumber('department')
         ->middleware('permission:'.SystemPermission::DEPARTMENTS_ACTIVATE->value);
+
     Route::patch('departments/{department}/deactivate', [DepartmentController::class, 'deactivate'])
         ->whereNumber('department')
         ->middleware('permission:'.SystemPermission::DEPARTMENTS_DEACTIVATE->value);
+        
     Route::delete('departments/{department}', [DepartmentController::class, 'destroy'])
         ->whereNumber('department')
         ->name('departments.destroy')
