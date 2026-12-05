@@ -31,8 +31,5 @@ interface UserRepositoryInterface
 
     public function activate(User $user): User;
 
-    /**
-     * @param  list<int>|null  $allowedDepartmentIds
-     */
-    public function getStats(?array $allowedDepartmentIds = null): UserStatsDTO;
+    public function getStats(): UserStatsDTO;
 }

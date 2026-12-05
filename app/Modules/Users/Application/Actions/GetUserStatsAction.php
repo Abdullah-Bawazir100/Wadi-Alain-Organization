@@ -11,11 +11,8 @@ class GetUserStatsAction
         private readonly UserRepositoryInterface $userRepository,
     ) {}
 
-    /**
-     * @param  list<int>|null  $allowedDepartmentIds
-     */
-    public function execute(?array $allowedDepartmentIds = null): UserStatsDTO
+    public function execute(): UserStatsDTO
     {
-        return $this->userRepository->getStats($allowedDepartmentIds);
+        return $this->userRepository->getStats();
     }
 }

@@ -62,35 +62,10 @@ class UserRepositoryImplementation implements UserRepositoryInterface
                 fn (Builder $query) => $query->where('is_active', false)
             )
             ->when(
-                $filter->allowedDepartmentIds !== null,
-                function (Builder $query) use ($filter): void {
-                    if ($filter->allowedDepartmentIds === []) {
-                        $query->whereRaw('1 = 0');
-
-                        return;
-                    }
-
-                    if ($filter->departmentId !== null && ! in_array($filter->departmentId, $filter->allowedDepartmentIds, true)) {
-                        $query->whereRaw('1 = 0');
-
-                        return;
-                    }
-
-                    $targetDepartmentIds = $filter->departmentId !== null
-                        ? [$filter->departmentId]
-                        : $filter->allowedDepartmentIds;
-
-                    $query->whereHas(
-                        'departments',
-                        fn (Builder $deptQuery) => $deptQuery->whereIn('departments.id', $targetDepartmentIds)
-                    );
-                },
-                fn (Builder $query) => $query->when(
-                    $filter->departmentId !== null,
-                    fn (Builder $innerQuery) => $innerQuery->whereHas(
-                        'departments',
-                        fn (Builder $deptQuery) => $deptQuery->where('departments.id', $filter->departmentId)
-                    )
+                $filter->departmentId !== null,
+                fn (Builder $query) => $query->whereHas(
+                    'departments',
+                    fn (Builder $deptQuery) => $deptQuery->where('departments.id', $filter->departmentId)
                 )
             )
             ->when(
@@ -173,23 +148,9 @@ class UserRepositoryImplementation implements UserRepositoryInterface
         return $user->refresh()->load(['departments', 'roles.permissions', 'permissions']);
     }
 
-    /**
-     * @param  list<int>|null  $allowedDepartmentIds
-     */
-    public function getStats(?array $allowedDepartmentIds = null): UserStatsDTO
+    public function getStats(): UserStatsDTO
     {
-        if ($allowedDepartmentIds === []) {
-            return new UserStatsDTO(total: 0, active: 0, inactive: 0);
-        }
-
         $stats = User::query()
-            ->when(
-                $allowedDepartmentIds !== null,
-                fn (Builder $query) => $query->whereHas(
-                    'departments',
-                    fn (Builder $deptQuery) => $deptQuery->whereIn('departments.id', $allowedDepartmentIds)
-                )
-            )
             ->selectRaw('
                 COUNT(*) as total,
                 COALESCE(SUM(CASE WHEN is_active = 1 THEN 1 ELSE 0 END), 0) as active,

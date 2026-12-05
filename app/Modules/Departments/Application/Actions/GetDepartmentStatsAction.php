@@ -11,11 +11,8 @@ class GetDepartmentStatsAction
         private readonly DepartmentRepositoryInterface $departmentRepository,
     ) {}
 
-    /**
-     * @param  list<int>|null  $allowedDepartmentIds
-     */
-    public function execute(?array $allowedDepartmentIds = null): DepartmentStatsDTO
+    public function execute(): DepartmentStatsDTO
     {
-        return $this->departmentRepository->getStats($allowedDepartmentIds);
+        return $this->departmentRepository->getStats();
     }
 }

@@ -190,10 +190,6 @@ class SystemPermissionMatrixTest extends TestCase
             $scopedUser = User::withoutEvents(
                 fn () => User::factory()->active()->create(['must_change_password' => false])
             );
-            $scopedUser->departments()->attach([
-                $department->id => ['is_active' => true],
-                $inactiveDepartment->id => ['is_active' => false],
-            ]);
             $scopedUser->givePermissionTo($permissionName);
             Sanctum::actingAs($scopedUser->fresh(), ['*']);
 
