@@ -3,8 +3,6 @@
 namespace App\Modules\Users\Presentation\API\Controllers;
 
 use App\Http\Controllers\Controller;
-use App\Modules\Identity\Domain\Services\DepartmentScopeResolver;
-use App\Modules\Identity\Domain\ValueObjects\DepartmentScope;
 use App\Modules\Users\Application\Actions\ActivateUserAction;
 use App\Modules\Users\Application\Actions\CreateUserAction;
 use App\Modules\Users\Application\Actions\DeactivateUserAction;
@@ -36,71 +34,56 @@ class UserController extends Controller
         private readonly DeactivateUserAction $deactivateUserAction,
         private readonly ActivateUserAction $activateUserAction,
         private readonly ServeUserImageAction $serveUserImageAction,
-        private readonly DepartmentScopeResolver $departmentScopeResolver = new DepartmentScopeResolver,
     ) {}
 
     public function index(IndexUserRequest $request): JsonResponse
     {
-        $scope = $this->departmentScopeResolver->resolveFor($request->user());
-        $filter = UserFilterDTO::fromArray([
-            ...$request->validated(),
-            'allowed_department_ids' => $scope->departmentIds,
-        ]);
+        $filter = UserFilterDTO::fromArray($request->validated());
         $users = $this->getUsersAction->execute($filter);
 
         return $this->paginated(
             paginator: $users,
             resourceClass: UserResource::class,
-            message: $scope->hasNoDepartments()
-                ? DepartmentScope::NO_DEPARTMENT_LIST_MESSAGE
-                : 'تم جلب المستخدمين بنجاح.',
+            message: 'تم جلب المستخدمين بنجاح.',
             statusCode: 200
         );
     }
 
     public function active(IndexUserRequest $request): JsonResponse
     {
-        $scope = $this->departmentScopeResolver->resolveFor($request->user());
         $filter = UserFilterDTO::fromArray([
             ...$request->validated(),
             'status' => UserFilterDTO::STATUS_ACTIVE,
-            'allowed_department_ids' => $scope->departmentIds,
         ]);
         $users = $this->getUsersAction->execute($filter);
 
         return $this->paginated(
             paginator: $users,
             resourceClass: UserResource::class,
-            message: $scope->hasNoDepartments()
-                ? DepartmentScope::NO_DEPARTMENT_LIST_MESSAGE
-                : 'تم جلب المستخدمين النشطين بنجاح.',
+            message: 'تم جلب المستخدمين النشطين بنجاح.',
             statusCode: 200
         );
     }
 
     public function inactive(IndexUserRequest $request): JsonResponse
     {
-        $scope = $this->departmentScopeResolver->resolveFor($request->user());
         $filter = UserFilterDTO::fromArray([
             ...$request->validated(),
             'status' => UserFilterDTO::STATUS_INACTIVE,
-            'allowed_department_ids' => $scope->departmentIds,
         ]);
         $users = $this->getUsersAction->execute($filter);
 
         return $this->paginated(
             paginator: $users,
             resourceClass: UserResource::class,
-            message: $scope->hasNoDepartments()
-                ? DepartmentScope::NO_DEPARTMENT_LIST_MESSAGE
-                : 'تم جلب المستخدمين الموقفين بنجاح.',
+            message: 'تم جلب المستخدمين الموقفين بنجاح.',
             statusCode: 200
         );
     }
 
-    public function show(int $user, Request $request): JsonResponse
+    public function show(int $user): JsonResponse
     {
-        $foundUser = $this->findUserByIdAction->execute($user, $request->user());
+        $foundUser = $this->findUserByIdAction->execute($user);
 
         return $this->success(
             data: new UserResource($foundUser),

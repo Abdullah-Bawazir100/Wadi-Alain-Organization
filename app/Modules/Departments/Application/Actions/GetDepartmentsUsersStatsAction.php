@@ -11,11 +11,8 @@ class GetDepartmentsUsersStatsAction
         private readonly DepartmentRepositoryInterface $departmentRepository,
     ) {}
 
-    /**
-     * @param  list<int>|null  $allowedDepartmentIds
-     */
-    public function execute(?array $allowedDepartmentIds = null): Collection
+    public function execute(): Collection
     {
-        return $this->departmentRepository->getUsersStats($allowedDepartmentIds);
+        return $this->departmentRepository->getUsersStats();
     }
 }
