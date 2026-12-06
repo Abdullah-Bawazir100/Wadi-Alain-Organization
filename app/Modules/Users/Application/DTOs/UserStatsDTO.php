@@ -8,10 +8,16 @@ final readonly class UserStatsDTO
         public int $total,
         public int $active,
         public int $inactive,
+        public int $superAdmins = 0,
     ) {}
 
     /**
-     * @return array{users_count: int, active_users_count: int, inactive_users_count: int}
+     * @return array{
+     *     users_count: int,
+     *     active_users_count: int,
+     *     inactive_users_count: int,
+     *     super_admins_count: int
+     * }
      */
     public function toArray(): array
     {
@@ -19,6 +25,7 @@ final readonly class UserStatsDTO
             'users_count' => $this->total,
             'active_users_count' => $this->active,
             'inactive_users_count' => $this->inactive,
+            'super_admins_count' => $this->superAdmins,
         ];
     }
 }

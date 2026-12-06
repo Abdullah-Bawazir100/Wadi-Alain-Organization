@@ -4,6 +4,7 @@ namespace App\Modules\Users\Infrastructure\Repositories;
 
 use App\Models\User;
 use App\Modules\Identity\Domain\Enums\SystemPermission;
+use App\Modules\Identity\Domain\Enums\SystemRole;
 use App\Modules\Users\Application\DTOs\UserFilterDTO;
 use App\Modules\Users\Application\DTOs\UserStatsDTO;
 use App\Modules\Users\Domain\Repositories\UserRepositoryInterface;
@@ -158,10 +159,18 @@ class UserRepositoryImplementation implements UserRepositoryInterface
             ')
             ->first();
 
+        $superAdminsCount = User::query()
+            ->whereHas('roles', static function (Builder $query): void {
+                $query->where('name', SystemRole::SUPER_ADMIN->value)
+                    ->where('guard_name', SystemPermission::GUARD);
+            })
+            ->count();
+
         return new UserStatsDTO(
             total: (int) ($stats->total ?? 0),
             active: (int) ($stats->active ?? 0),
             inactive: (int) ($stats->inactive ?? 0),
+            superAdmins: $superAdminsCount,
         );
     }
 }

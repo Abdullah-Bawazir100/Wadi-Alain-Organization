@@ -522,10 +522,12 @@ class UserApiTest extends TestCase
 
     public function test_can_fetch_user_stats(): void
     {
-        User::factory()->count(3)->active()->create();
+        $extraSuperAdmin = User::factory()->active()->create();
+        $extraSuperAdmin->assignRole('super_admin');
+        User::factory()->count(2)->active()->create();
         User::factory()->count(2)->inactive()->create();
 
-        // 1 active admin from setUp + 3 active + 2 inactive = 6 total (4 active, 2 inactive)
+        // 1 active super_admin from setUp + 1 extra super_admin + 2 active + 2 inactive = 6 total (4 active, 2 inactive, 2 super_admins)
         $this->getJson('/api/v1/users/stats')
             ->assertOk()
             ->assertJsonPath('success', true)
@@ -534,6 +536,7 @@ class UserApiTest extends TestCase
                 'users_count' => 6,
                 'active_users_count' => 4,
                 'inactive_users_count' => 2,
+                'super_admins_count' => 2,
             ]);
     }
 
