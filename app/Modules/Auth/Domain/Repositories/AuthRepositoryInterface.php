@@ -19,5 +19,7 @@ interface AuthRepositoryInterface
 
     public function revokeCurrentToken(User $user): void;
 
+    public function revokeOtherTokens(User $user): void;
+
     public function revokeAllTokens(User $user): void;
 }

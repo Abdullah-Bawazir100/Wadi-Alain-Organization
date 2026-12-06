@@ -47,4 +47,25 @@ class UpdateUserDTOTest extends TestCase
             'email' => null,
         ], $partial->toArray());
     }
+
+    public function test_update_user_dto_uses_explicit_user_name_when_provided_with_or_without_phone(): void
+    {
+        $withBoth = UpdateUserDTO::fromArray([
+            'phone' => '775554433',
+            'user_name' => '  salem_custom  ',
+        ]);
+
+        $this->assertSame([
+            'phone' => '775554433',
+            'user_name' => 'salem_custom',
+        ], $withBoth->toArray());
+
+        $userNameOnly = UpdateUserDTO::fromArray([
+            'user_name' => '  salem_only  ',
+        ]);
+
+        $this->assertSame([
+            'user_name' => 'salem_only',
+        ], $userNameOnly->toArray());
+    }
 }

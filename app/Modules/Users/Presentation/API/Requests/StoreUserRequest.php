@@ -26,8 +26,17 @@ class StoreUserRequest extends FormRequest
             $normalized['name'] = trim($this->input('name'));
         }
 
+        $trimmedPhone = null;
+
         if ($this->has('phone') && is_string($this->input('phone'))) {
-            $normalized['phone'] = trim($this->input('phone'));
+            $trimmedPhone = trim($this->input('phone'));
+            $normalized['phone'] = $trimmedPhone;
+        }
+
+        if ($this->has('user_name') && is_string($this->input('user_name')) && trim($this->input('user_name')) !== '') {
+            $normalized['user_name'] = trim($this->input('user_name'));
+        } elseif ($trimmedPhone !== null && $trimmedPhone !== '') {
+            $normalized['user_name'] = $trimmedPhone;
         }
 
         if ($this->has('email') && is_string($this->input('email'))) {
@@ -115,6 +124,13 @@ class StoreUserRequest extends FormRequest
                 'string',
                 'max:20',
                 'unique:users,phone',
+            ],
+            'user_name' => [
+                'sometimes',
+                'nullable',
+                'string',
+                'min:3',
+                'max:100',
                 'unique:users,user_name',
             ],
             'email' => ['nullable', 'email', 'max:255', 'unique:users,email'],
@@ -157,6 +173,11 @@ class StoreUserRequest extends FormRequest
             'phone.string' => 'رقم الهاتف يجب أن يكون نصا.',
             'phone.max' => 'رقم الهاتف يجب ألا يتجاوز 20 خانة.',
             'phone.unique' => 'رقم الهاتف مسجل بالفعل.',
+
+            'user_name.string' => 'اسم المستخدم يجب أن يكون نصا.',
+            'user_name.min' => 'اسم المستخدم يجب ألا يقل عن 3 أحرف.',
+            'user_name.max' => 'اسم المستخدم يجب ألا يتجاوز 100 حرف.',
+            'user_name.unique' => 'اسم المستخدم مسجل بالفعل.',
 
             'email.email' => 'صيغة البريد الإلكتروني غير صحيحة.',
             'email.max' => 'البريد الإلكتروني يجب ألا يتجاوز 255 حرفا.',

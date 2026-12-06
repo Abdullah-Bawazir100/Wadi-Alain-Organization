@@ -7,12 +7,15 @@ use App\Models\User;
 use App\Modules\Auth\Application\Actions\ChangePasswordAction;
 use App\Modules\Auth\Application\Actions\LoginAction;
 use App\Modules\Auth\Application\Actions\LogoutAction;
+use App\Modules\Auth\Application\Actions\UpdateProfilePasswordAction;
 use App\Modules\Auth\Application\DTOs\ChangePasswordDTO;
 use App\Modules\Auth\Application\DTOs\LoginDTO;
 use App\Modules\Auth\Application\DTOs\LogoutDTO;
+use App\Modules\Auth\Application\DTOs\UpdateProfilePasswordDTO;
 use App\Modules\Auth\Presentation\API\Requests\ChangePasswordRequest;
 use App\Modules\Auth\Presentation\API\Requests\LoginRequest;
 use App\Modules\Auth\Presentation\API\Requests\LogoutRequest;
+use App\Modules\Auth\Presentation\API\Requests\UpdateProfilePasswordRequest;
 use App\Modules\Users\Presentation\API\Resources\UserResource;
 use App\Shared\Traits\ApiResponseTrait;
 use Illuminate\Http\JsonResponse;
@@ -25,6 +28,7 @@ class AuthController extends Controller
     public function __construct(
         private readonly LoginAction $loginAction,
         private readonly ChangePasswordAction $changePasswordAction,
+        private readonly UpdateProfilePasswordAction $updateProfilePasswordAction,
         private readonly LogoutAction $logoutAction,
     ) {}
 
@@ -93,6 +97,21 @@ class AuthController extends Controller
         return $this->success(
             data: new UserResource($user),
             message: 'تم جلب بيانات المستخدم بنجاح.',
+            statusCode: 200
+        );
+    }
+
+    public function updatePassword(UpdateProfilePasswordRequest $request): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        $dto = UpdateProfilePasswordDTO::fromArray($request->validated(), $request->ip());
+        $updatedUser = $this->updateProfilePasswordAction->execute($user, $dto);
+
+        return $this->success(
+            data: new UserResource($updatedUser),
+            message: 'تم تحديث كلمة المرور بنجاح.',
             statusCode: 200
         );
     }

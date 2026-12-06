@@ -705,4 +705,185 @@ class UserApiTest extends TestCase
         $this->assertNull($user->fresh()->image);
         Storage::disk('local')->assertMissing($secondImagePath);
     }
+
+    public function test_can_create_and_update_user_with_custom_user_name_or_fallback_to_phone(): void
+    {
+        // 1. Create with explicit user_name -> keeps custom user_name instead of phone
+        $created = $this->postJson('/api/v1/users', [
+            'name' => 'خالد المطور',
+            'phone' => '776100100',
+            'user_name' => 'khaled_dev',
+        ]);
+
+        $created->assertCreated()
+            ->assertJsonPath('data.user.phone', '776100100')
+            ->assertJsonPath('data.user.user_name', 'khaled_dev');
+
+        $userId = (int) $created->json('data.user.id');
+
+        // 2. Duplicate user_name is rejected -> 422
+        $this->postJson('/api/v1/users', [
+            'name' => 'مستخدم آخر',
+            'phone' => '776100101',
+            'user_name' => 'khaled_dev',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors(['user_name']);
+
+        // 3. Create with empty user_name -> falls back to phone
+        $fallbackCreate = $this->postJson('/api/v1/users', [
+            'name' => 'سالم بدون يوزر',
+            'phone' => '776100102',
+            'user_name' => '',
+        ]);
+
+        $fallbackCreate->assertCreated()
+            ->assertJsonPath('data.user.user_name', '776100102');
+
+        // 4. Update with explicit user_name + new phone -> uses explicit user_name
+        $this->putJson("/api/v1/users/{$userId}", [
+            'phone' => '776100200',
+            'user_name' => 'khaled_senior',
+        ])->assertOk()
+            ->assertJsonPath('data.phone', '776100200')
+            ->assertJsonPath('data.user_name', 'khaled_senior');
+
+        // 5. Update user_name ONLY (without phone) -> phone stays unchanged
+        $this->patchJson("/api/v1/users/{$userId}", [
+            'user_name' => 'khaled_lead',
+        ])->assertOk()
+            ->assertJsonPath('data.phone', '776100200')
+            ->assertJsonPath('data.user_name', 'khaled_lead');
+
+        // 6. Update with empty user_name (without phone) -> falls back to current phone
+        $this->patchJson("/api/v1/users/{$userId}", [
+            'user_name' => '',
+        ])->assertOk()
+            ->assertJsonPath('data.phone', '776100200')
+            ->assertJsonPath('data.user_name', '776100200');
+    }
+
+    public function test_can_deactivate_and_activate_user_inside_specific_department_with_guards_and_permissions(): void
+    {
+        $salesDept = Department::factory()->active()->create(['name' => 'قسم المبيعات']);
+        $techDept = Department::factory()->active()->create(['name' => 'قسم التقنية']);
+        $inactiveDept = Department::factory()->inactive()->create(['name' => 'قسم موقف']);
+        $unrelatedDept = Department::factory()->active()->create(['name' => 'قسم غير مرتبط']);
+
+        $employee = User::withoutEvents(
+            fn () => User::factory()
+                ->active()
+                ->forDepartment($salesDept, isActiveInDepartment: true)
+                ->forDepartment($techDept, isActiveInDepartment: true)
+                ->forDepartment($inactiveDept, isActiveInDepartment: false)
+                ->create(['must_change_password' => false])
+        );
+        $employee->givePermissionTo(['departments.view']);
+
+        // 1. Deactivate employee inside Sales ONLY via PATCH JSON
+        $this->patchJson('/api/v1/users/department-status', [
+            'user_id' => $employee->id,
+            'department_id' => $salesDept->id,
+            'active' => false,
+        ])->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('message', 'تم إيقاف المستخدم داخل القسم بنجاح.');
+
+        $this->assertDatabaseHas('departments_users', [
+            'user_id' => $employee->id,
+            'department_id' => $salesDept->id,
+            'is_active' => false,
+        ]);
+        $this->assertDatabaseHas('departments_users', [
+            'user_id' => $employee->id,
+            'department_id' => $techDept->id,
+            'is_active' => true,
+        ]);
+        $this->assertTrue($employee->fresh()->is_active);
+
+        // Employee cannot access deactivated Sales, but still accesses active Tech
+        Sanctum::actingAs($employee->fresh(), ['*']);
+        $this->getJson("/api/v1/departments/{$salesDept->id}")
+            ->assertForbidden()
+            ->assertJsonPath('errors.code', 'DEPARTMENT_DEACTIVATED');
+        $this->getJson("/api/v1/departments/{$techDept->id}")->assertOk();
+
+        // 2. Duplicate deactivate inside Sales -> 409
+        Sanctum::actingAs($this->admin->fresh(), ['*']);
+        $this->patchJson('/api/v1/users/department-status', [
+            'user_id' => $employee->id,
+            'department_id' => $salesDept->id,
+            'active' => false,
+        ])->assertConflict()
+            ->assertJsonPath('message', 'المستخدم موقف بالفعل داخل هذا القسم.');
+
+        // 3. Cannot activate inside an inactive department -> 409
+        $this->patchJson('/api/v1/users/department-status', [
+            'user_id' => $employee->id,
+            'department_id' => $inactiveDept->id,
+            'active' => true,
+        ])->assertConflict()
+            ->assertJsonPath('errors.code', 'USER_DEPARTMENT_INACTIVE');
+
+        // 4. Cannot change status for a department the user does not belong to -> 422
+        $this->patchJson('/api/v1/users/department-status', [
+            'user_id' => $employee->id,
+            'department_id' => $unrelatedDept->id,
+            'active' => false,
+        ])->assertUnprocessable()
+            ->assertJsonPath('errors.code', 'USER_NOT_IN_DEPARTMENT');
+
+        // 5. Activate employee back inside Sales via POST form-data ("true") -> restores access
+        $this->post('/api/v1/users/department-status', [
+            'user_id' => $employee->id,
+            'department_id' => $salesDept->id,
+            'active' => 'true',
+        ], ['Accept' => 'application/json'])
+            ->assertOk()
+            ->assertJsonPath('message', 'تم تفعيل المستخدم داخل القسم بنجاح.');
+
+        $this->assertDatabaseHas('departments_users', [
+            'user_id' => $employee->id,
+            'department_id' => $salesDept->id,
+            'is_active' => true,
+        ]);
+
+        // 6. Duplicate activate -> 409
+        $this->patchJson('/api/v1/users/department-status', [
+            'user_id' => $employee->id,
+            'department_id' => $salesDept->id,
+            'active' => true,
+        ])->assertConflict()
+            ->assertJsonPath('message', 'المستخدم نشط بالفعل داخل هذا القسم.');
+
+        // 7. Granular permission enforcement: users.activate ONLY cannot deactivate (403), users.deactivate ONLY cannot activate (403)
+        $activatorOnly = User::withoutEvents(
+            fn () => User::factory()->active()->create(['must_change_password' => false])
+        );
+        $activatorOnly->givePermissionTo('users.activate');
+        Sanctum::actingAs($activatorOnly->fresh(), ['*']);
+
+        $this->patchJson('/api/v1/users/department-status', [
+            'user_id' => $employee->id,
+            'department_id' => $salesDept->id,
+            'active' => false,
+        ])->assertForbidden();
+
+        // 8. Cannot change own department status -> 409
+        $this->admin->departments()->attach($salesDept->id, ['is_active' => true]);
+        Sanctum::actingAs($this->admin->fresh(), ['*']);
+        $this->patchJson('/api/v1/users/department-status', [
+            'user_id' => $this->admin->id,
+            'department_id' => $salesDept->id,
+            'active' => false,
+        ])->assertConflict();
+
+        // 9. Activity log recorded
+        $this->assertTrue(
+            Activity::query()
+                ->where('log_name', 'users')
+                ->where('event', 'deactivated')
+                ->where('subject_id', $employee->id)
+                ->exists()
+        );
+    }
 }

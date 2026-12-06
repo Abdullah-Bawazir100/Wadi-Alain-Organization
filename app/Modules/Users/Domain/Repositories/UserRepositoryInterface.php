@@ -31,5 +31,7 @@ interface UserRepositoryInterface
 
     public function activate(User $user): User;
 
+    public function updateDepartmentStatus(User $user, int $departmentId, bool $active): User;
+
     public function getStats(): UserStatsDTO;
 }

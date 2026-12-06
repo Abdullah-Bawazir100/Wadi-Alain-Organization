@@ -18,6 +18,7 @@ final readonly class CreateUserDTO
         public bool $isActive = true,
         public ?UploadedFile $image = null,
         public array $roleIds = [],
+        public ?string $userName = null,
     ) {}
 
     /**
@@ -37,9 +38,13 @@ final readonly class CreateUserDTO
             ? array_values(array_unique(array_map('intval', $data['role_ids'])))
             : [];
 
+        $phone = trim((string) $data['phone']);
+        $rawUserName = isset($data['user_name']) ? trim((string) $data['user_name']) : '';
+        $userName = $rawUserName !== '' ? $rawUserName : $phone;
+
         return new self(
             name: trim((string) $data['name']),
-            phone: trim((string) $data['phone']),
+            phone: $phone,
             email: isset($data['email']) && trim((string) $data['email']) !== ''
                 ? trim((string) $data['email'])
                 : null,
@@ -47,6 +52,7 @@ final readonly class CreateUserDTO
             isActive: (bool) ($data['is_active'] ?? true),
             image: ($data['image'] ?? null) instanceof UploadedFile ? $data['image'] : null,
             roleIds: $roleIds,
+            userName: $userName,
         );
     }
 
@@ -58,7 +64,7 @@ final readonly class CreateUserDTO
         return [
             'name' => $this->name,
             'phone' => $this->phone,
-            'user_name' => $this->phone,
+            'user_name' => ($this->userName !== null && $this->userName !== '') ? $this->userName : $this->phone,
             'email' => $this->email,
             'image' => $imagePath,
             'password' => $defaultPassword,

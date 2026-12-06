@@ -192,6 +192,38 @@ class AuthApiTest extends TestCase
             ->assertJsonPath('data.id', $user->id);
     }
 
+    public function test_login_allows_user_name_and_email_only_and_rejects_phone(): void
+    {
+        $user = User::factory()->create([
+            'user_name' => 'sara_admin',
+            'phone' => '777888999',
+            'email' => 'sara.only@gmail.com',
+            'password' => 'MySecret123',
+            'is_active' => true,
+            'must_change_password' => false,
+        ]);
+
+        // Login via phone (when phone !== user_name) is rejected -> 401
+        $this->postJson('/api/v1/auth/login', [
+            'user_name' => '777888999',
+            'password' => 'MySecret123',
+        ])->assertUnauthorized();
+
+        // Login via user_name succeeds
+        $this->postJson('/api/v1/auth/login', [
+            'user_name' => 'sara_admin',
+            'password' => 'MySecret123',
+        ])->assertOk()
+            ->assertJsonPath('data.user.id', $user->id);
+
+        // Login via email succeeds
+        $this->postJson('/api/v1/auth/login', [
+            'user_name' => 'sara.only@gmail.com',
+            'password' => 'MySecret123',
+        ])->assertOk()
+            ->assertJsonPath('data.user.id', $user->id);
+    }
+
     public function test_change_password_fails_when_current_password_is_wrong_or_unconfirmed(): void
     {
         $user = User::factory()->create([
@@ -425,5 +457,94 @@ class AuthApiTest extends TestCase
         $this->postJson('/api/v1/auth/logout')
             ->assertUnauthorized()
             ->assertJsonPath('message', 'غير مصرح بالدخول. يرجى تسجيل الدخول أولاً.');
+    }
+
+    public function test_authenticated_user_can_update_password_from_profile_with_confirmation(): void
+    {
+        $user = User::factory()->create([
+            'user_name' => 'profile_user',
+            'email' => 'profile@gmail.com',
+            'password' => 'OldSecret123',
+            'is_active' => true,
+            'must_change_password' => false,
+        ]);
+
+        $currentDeviceToken = $user->createToken('web', ['*'])->plainTextToken;
+        $otherDeviceToken = $user->createToken('mobile', ['*'])->plainTextToken;
+
+        // 1. Validation errors (missing / mismatch / short) -> 422
+        $this->withToken($currentDeviceToken)
+            ->patchJson('/api/v1/auth/me/password', [
+                'new_password' => 'short',
+                'new_password_confirmation' => 'different',
+            ])->assertUnprocessable()
+            ->assertJsonValidationErrors(['new_password']);
+
+        // 2. Reusing same current password is rejected -> 422
+        $this->withToken($currentDeviceToken)
+            ->patchJson('/api/v1/auth/me/password', [
+                'new_password' => 'OldSecret123',
+                'new_password_confirmation' => 'OldSecret123',
+            ])->assertUnprocessable()
+            ->assertJsonPath('message', 'كلمة المرور الجديدة يجب أن تختلف عن كلمة المرور الحالية.');
+
+        // 3. Valid update using new_password + new_password_confirmation succeeds (no current_password required)
+        $this->withToken($currentDeviceToken)
+            ->patchJson('/api/v1/auth/me/password', [
+                'new_password' => 'NewSecret123',
+                'new_password_confirmation' => 'NewSecret123',
+            ])->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('message', 'تم تحديث كلمة المرور بنجاح.')
+            ->assertJsonPath('data.id', $user->id);
+
+        $this->assertTrue(Hash::check('NewSecret123', $user->fresh()->password));
+
+        // 4. Current device session remains active, while other device token was revoked
+        auth()->forgetGuards();
+        $this->withToken($currentDeviceToken)->getJson('/api/v1/auth/me')->assertOk();
+
+        auth()->forgetGuards();
+        $this->withToken($otherDeviceToken)->getJson('/api/v1/auth/me')->assertUnauthorized();
+
+        // 5. Also supports password + password_confirmation aliases via PUT
+        auth()->forgetGuards();
+        $this->withToken($currentDeviceToken)
+            ->putJson('/api/v1/auth/me/password', [
+                'password' => 'AnotherSecret99',
+                'password_confirmation' => 'AnotherSecret99',
+            ])->assertOk();
+
+        $this->assertTrue(Hash::check('AnotherSecret99', $user->fresh()->password));
+
+        // 6. Login works with the updated password
+        $this->postJson('/api/v1/auth/login', [
+            'user_name' => 'profile_user',
+            'password' => 'AnotherSecret99',
+        ])->assertOk();
+
+        // 7. Activity log recorded under auth / password_changed
+        $this->assertTrue(
+            Activity::query()
+                ->where('log_name', 'auth')
+                ->where('event', 'password_changed')
+                ->where('subject_id', $user->id)
+                ->exists()
+        );
+
+        // 8. Restricted first-login token cannot bypass change-password via profile endpoint
+        $pendingUser = User::factory()->create([
+            'password' => 'TempPass123',
+            'must_change_password' => true,
+        ]);
+        $restrictedToken = $pendingUser->createToken('web', ['auth:change-password'])->plainTextToken;
+
+        auth()->forgetGuards();
+        $this->withToken($restrictedToken)
+            ->patchJson('/api/v1/auth/me/password', [
+                'new_password' => 'UpdatedPass123',
+                'new_password_confirmation' => 'UpdatedPass123',
+            ])->assertForbidden()
+            ->assertJsonPath('errors.code', 'PASSWORD_CHANGE_REQUIRED');
     }
 }
