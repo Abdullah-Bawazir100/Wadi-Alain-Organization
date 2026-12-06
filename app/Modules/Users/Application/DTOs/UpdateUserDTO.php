@@ -32,10 +32,18 @@ final readonly class UpdateUserDTO
             $attributes['name'] = trim((string) $data['name']);
         }
 
+        $providedUserName = array_key_exists('user_name', $data) && $data['user_name'] !== null
+            ? trim((string) $data['user_name'])
+            : null;
+
         if (array_key_exists('phone', $data)) {
             $phone = trim((string) $data['phone']);
             $attributes['phone'] = $phone;
-            $attributes['user_name'] = $phone;
+            $attributes['user_name'] = ($providedUserName !== null && $providedUserName !== '')
+                ? $providedUserName
+                : $phone;
+        } elseif ($providedUserName !== null && $providedUserName !== '') {
+            $attributes['user_name'] = $providedUserName;
         }
 
         if (array_key_exists('email', $data)) {

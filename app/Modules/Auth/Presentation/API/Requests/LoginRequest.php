@@ -39,7 +39,7 @@ class LoginRequest extends FormRequest
     public function messages(): array
     {
         return [
-            'user_name.required' => 'اسم المستخدم أو رقم الهاتف مطلوب.',
+            'user_name.required' => 'اسم المستخدم أو البريد الإلكتروني مطلوب.',
             'user_name.string' => 'اسم المستخدم يجب أن يكون نصا.',
             'user_name.max' => 'اسم المستخدم يجب ألا يتجاوز 255 حرفا.',
 

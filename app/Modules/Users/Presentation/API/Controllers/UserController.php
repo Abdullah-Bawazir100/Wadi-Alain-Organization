@@ -11,11 +11,14 @@ use App\Modules\Users\Application\Actions\FindUserByIdAction;
 use App\Modules\Users\Application\Actions\GetUsersAction;
 use App\Modules\Users\Application\Actions\ServeUserImageAction;
 use App\Modules\Users\Application\Actions\UpdateUserAction;
+use App\Modules\Users\Application\Actions\UpdateUserDepartmentStatusAction;
 use App\Modules\Users\Application\DTOs\CreateUserDTO;
+use App\Modules\Users\Application\DTOs\UpdateUserDepartmentStatusDTO;
 use App\Modules\Users\Application\DTOs\UpdateUserDTO;
 use App\Modules\Users\Application\DTOs\UserFilterDTO;
 use App\Modules\Users\Presentation\API\Requests\IndexUserRequest;
 use App\Modules\Users\Presentation\API\Requests\StoreUserRequest;
+use App\Modules\Users\Presentation\API\Requests\UpdateUserDepartmentStatusRequest;
 use App\Modules\Users\Presentation\API\Requests\UpdateUserRequest;
 use App\Modules\Users\Presentation\API\Resources\UserResource;
 use App\Shared\Traits\ApiResponseTrait;
@@ -34,6 +37,7 @@ class UserController extends Controller
         private readonly UpdateUserAction $updateUserAction,
         private readonly DeactivateUserAction $deactivateUserAction,
         private readonly ActivateUserAction $activateUserAction,
+        private readonly UpdateUserDepartmentStatusAction $updateUserDepartmentStatusAction,
         private readonly ServeUserImageAction $serveUserImageAction,
         private readonly UserDepartmentAccessGuard $userDepartmentAccessGuard = new UserDepartmentAccessGuard,
     ) {}
@@ -165,6 +169,24 @@ class UserController extends Controller
         return $this->success(
             data: new UserResource($activatedUser),
             message: 'تم تفعيل المستخدم بنجاح.',
+            statusCode: 200
+        );
+    }
+
+    public function updateDepartmentStatus(UpdateUserDepartmentStatusRequest $request): JsonResponse
+    {
+        $dto = UpdateUserDepartmentStatusDTO::fromArray($request->validated());
+        $updatedUser = $this->updateUserDepartmentStatusAction->execute(
+            dto: $dto,
+            actorId: $request->user()?->id,
+            actor: $request->user(),
+        );
+
+        return $this->success(
+            data: new UserResource($updatedUser),
+            message: $dto->active
+                ? 'تم تفعيل المستخدم داخل القسم بنجاح.'
+                : 'تم إيقاف المستخدم داخل القسم بنجاح.',
             statusCode: 200
         );
     }

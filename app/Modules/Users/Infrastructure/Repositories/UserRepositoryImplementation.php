@@ -149,6 +149,21 @@ class UserRepositoryImplementation implements UserRepositoryInterface
         return $user->refresh()->load(['departments', 'roles.permissions', 'permissions']);
     }
 
+    public function updateDepartmentStatus(User $user, int $departmentId, bool $active): User
+    {
+        DB::table('departments_users')
+            ->where('user_id', $user->id)
+            ->where('department_id', $departmentId)
+            ->update([
+                'is_active' => $active,
+                'updated_at' => now(),
+            ]);
+
+        app(ResponseCacheInvalidatorInterface::class)->clear();
+
+        return $user->refresh()->load(['departments', 'roles.permissions', 'permissions']);
+    }
+
     public function getStats(): UserStatsDTO
     {
         $stats = User::query()

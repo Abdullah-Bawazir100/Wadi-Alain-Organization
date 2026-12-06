@@ -66,4 +66,17 @@ class CreateUserDTOTest extends TestCase
         $this->assertSame([], $dto->departmentIds);
         $this->assertFalse($dto->toArray('Secret1234')['is_active']);
     }
+
+    public function test_create_user_dto_uses_explicit_user_name_when_provided(): void
+    {
+        $dto = CreateUserDTO::fromArray([
+            'name' => 'أحمد سالم',
+            'phone' => '771112233',
+            'user_name' => '  ahmed_salem  ',
+        ]);
+
+        $this->assertSame('ahmed_salem', $dto->userName);
+        $this->assertSame('ahmed_salem', $dto->toArray('Secret1234')['user_name']);
+        $this->assertSame('771112233', $dto->toArray('Secret1234')['phone']);
+    }
 }

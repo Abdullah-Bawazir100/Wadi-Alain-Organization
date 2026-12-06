@@ -12,9 +12,10 @@ class AuthRepositoryImplementation implements AuthRepositoryInterface
     {
         return User::query()
             ->with(['departments', 'roles.permissions', 'permissions'])
-            ->where('user_name', $identifier)
-            ->orWhere('phone', $identifier)
-            ->orWhere('email', $identifier)
+            ->where(static function ($query) use ($identifier): void {
+                $query->where('user_name', $identifier)
+                    ->orWhere('email', $identifier);
+            })
             ->first();
     }
 
@@ -55,6 +56,15 @@ class AuthRepositoryImplementation implements AuthRepositoryInterface
 
         if ($token instanceof PersonalAccessToken) {
             $token->delete();
+        }
+    }
+
+    public function revokeOtherTokens(User $user): void
+    {
+        $token = $user->currentAccessToken();
+
+        if ($token instanceof PersonalAccessToken) {
+            $user->tokens()->whereKeyNot($token->getKey())->delete();
         }
     }
 
