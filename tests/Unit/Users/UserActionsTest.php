@@ -252,7 +252,7 @@ class UserActionsTest extends TestCase
 
     public function test_get_user_stats_action_returns_stats_dto(): void
     {
-        $stats = new UserStatsDTO(total: 8, active: 6, inactive: 2);
+        $stats = new UserStatsDTO(total: 8, active: 6, inactive: 2, superAdmins: 2);
 
         $repository = Mockery::mock(UserRepositoryInterface::class);
         $repository->shouldReceive('getStats')->once()->andReturn($stats);
@@ -264,6 +264,7 @@ class UserActionsTest extends TestCase
             'users_count' => 8,
             'active_users_count' => 6,
             'inactive_users_count' => 2,
+            'super_admins_count' => 2,
         ], $stats->toArray());
     }
 
