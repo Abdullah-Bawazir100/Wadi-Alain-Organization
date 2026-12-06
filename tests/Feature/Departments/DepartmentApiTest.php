@@ -317,6 +317,8 @@ class DepartmentApiTest extends TestCase
             ->assertJsonPath('success', true)
             ->assertJsonPath('message', 'تم جلب إحصائيات المستخدمين في الأقسام بنجاح.')
             ->assertJsonCount(3, 'data')
+            ->assertJsonPath('meta.total', 3)
+            ->assertJsonPath('meta.per_page', 15)
             ->assertJsonPath('data.0', [
                 'id' => $tech->id,
                 'name' => 'قسم التقنية',
@@ -335,6 +337,15 @@ class DepartmentApiTest extends TestCase
                 'users_count' => 0,
                 'is_active' => true,
             ]);
+
+        // Supports per_page & page pagination
+        $this->getJson('/api/v1/departments/stats/users?per_page=2&page=2')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('meta.current_page', 2)
+            ->assertJsonPath('meta.per_page', 2)
+            ->assertJsonPath('meta.total', 3)
+            ->assertJsonPath('meta.last_page', 2);
     }
 
     public function test_deactivating_department_with_active_users_warns_first_then_deactivates_them_in_that_department_only(): void
@@ -637,6 +648,15 @@ class DepartmentApiTest extends TestCase
         $this->assertSame('قسم التخطيط', $departmentsById[$empty->id]['name']);
         $this->assertSame(0, $departmentsById[$empty->id]['users_count']);
         $this->assertSame([], $departmentsById[$empty->id]['users']);
+
+        // Supports per_page & page pagination
+        $this->getJson('/api/v1/departments/with-users?per_page=2&page=2')
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('meta.current_page', 2)
+            ->assertJsonPath('meta.per_page', 2)
+            ->assertJsonPath('meta.total', 3)
+            ->assertJsonPath('meta.last_page', 2);
     }
 
     public function test_can_activate_department_only_or_with_associated_users(): void

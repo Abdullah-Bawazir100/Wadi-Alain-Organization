@@ -43,7 +43,7 @@ Route::middleware(['auth:sanctum', 'user.active', 'password.changed'])->group(fu
     Route::patch('departments/{department}/deactivate', [DepartmentController::class, 'deactivate'])
         ->whereNumber('department')
         ->middleware('permission:'.SystemPermission::DEPARTMENTS_DEACTIVATE->value);
-        
+
     Route::delete('departments/{department}', [DepartmentController::class, 'destroy'])
         ->whereNumber('department')
         ->name('departments.destroy')

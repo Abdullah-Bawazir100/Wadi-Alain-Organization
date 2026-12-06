@@ -49,7 +49,10 @@ class ActivityLogRepositoryImplementation implements ActivityLogRepositoryInterf
         return $this->applyIndexSearch($query, $filter->search)
             ->when(
                 $filter->period === ActivityLogFilterDTO::PERIOD_TODAY,
-                fn (Builder $query) => $query->whereDate('created_at', Carbon::today())
+                fn (Builder $query) => $query->whereBetween('created_at', [
+                    Carbon::today()->startOfDay(),
+                    Carbon::today()->endOfDay(),
+                ])
             )
             ->when(
                 $filter->period === ActivityLogFilterDTO::PERIOD_WEEK,
@@ -61,11 +64,11 @@ class ActivityLogRepositoryImplementation implements ActivityLogRepositoryInterf
             )
             ->when(
                 $filter->fromDate !== null,
-                fn (Builder $query) => $query->whereDate('created_at', '>=', $filter->fromDate)
+                fn (Builder $query) => $query->where('created_at', '>=', Carbon::parse($filter->fromDate)->startOfDay())
             )
             ->when(
                 $filter->toDate !== null,
-                fn (Builder $query) => $query->whereDate('created_at', '<=', $filter->toDate)
+                fn (Builder $query) => $query->where('created_at', '<=', Carbon::parse($filter->toDate)->endOfDay())
             )
             ->latest('id')
             ->paginate($filter->perPage);
@@ -104,7 +107,10 @@ class ActivityLogRepositoryImplementation implements ActivityLogRepositoryInterf
         $total = (clone $baseQuery)->count();
 
         $todayCount = (clone $baseQuery)
-            ->whereDate('created_at', Carbon::today())
+            ->whereBetween('created_at', [
+                Carbon::today()->startOfDay(),
+                Carbon::today()->endOfDay(),
+            ])
             ->count();
 
         /** @var array<string, int> $byModule */

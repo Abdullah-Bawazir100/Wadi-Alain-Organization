@@ -8,7 +8,6 @@ use App\Modules\Departments\Application\DTOs\DepartmentStatsDTO;
 use App\Modules\Departments\Domain\Repositories\DepartmentRepositoryInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 
 class DepartmentRepositoryImplementation implements DepartmentRepositoryInterface
@@ -170,17 +169,17 @@ class DepartmentRepositoryImplementation implements DepartmentRepositoryInterfac
         );
     }
 
-    public function getUsersStats(): Collection
+    public function getUsersStats(int $perPage = 15): LengthAwarePaginator
     {
         return Department::query()
             ->select(['id', 'name', 'is_active'])
             ->withCount('users')
             ->orderByDesc('users_count')
             ->orderBy('name')
-            ->get();
+            ->paginate($perPage);
     }
 
-    public function getAllWithUsers(): Collection
+    public function getAllWithUsers(int $perPage = 15): LengthAwarePaginator
     {
         return Department::query()
             ->with([
@@ -188,6 +187,6 @@ class DepartmentRepositoryImplementation implements DepartmentRepositoryInterfac
             ])
             ->withCount('users')
             ->latest('id')
-            ->get();
+            ->paginate($perPage);
     }
 }

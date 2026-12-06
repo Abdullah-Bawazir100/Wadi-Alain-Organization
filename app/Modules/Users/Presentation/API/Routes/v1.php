@@ -43,10 +43,10 @@ Route::middleware(['auth:sanctum', 'user.active', 'password.changed'])->group(fu
 
     // Write endpoints (uncached — auto-invalidate cache via model events)
     Route::post('users', [UserController::class, 'store'])
-        ->middleware('permission:'.SystemPermission::USERS_CREATE->value);
+        ->middleware(['permission:'.SystemPermission::USERS_CREATE->value, 'throttle:uploads']);
     Route::match(['put', 'patch'], 'users/{user}', [UserController::class, 'update'])
         ->whereNumber('user')
-        ->middleware('permission:'.SystemPermission::USERS_UPDATE->value);
+        ->middleware(['permission:'.SystemPermission::USERS_UPDATE->value, 'throttle:uploads']);
     Route::patch('users/{user}/activate', [UserController::class, 'activate'])
         ->whereNumber('user')
         ->middleware('permission:'.SystemPermission::USERS_ACTIVATE->value);
@@ -56,10 +56,10 @@ Route::middleware(['auth:sanctum', 'user.active', 'password.changed'])->group(fu
 
     Route::post('users/{user}/attachments', [UserAttachmentController::class, 'store'])
         ->whereNumber('user')
-        ->middleware('permission:'.SystemPermission::USER_ATTACHMENTS_CREATE->value);
+        ->middleware(['permission:'.SystemPermission::USER_ATTACHMENTS_CREATE->value, 'throttle:uploads']);
     Route::match(['put', 'patch'], 'users/{user}/attachments/{attachment}', [UserAttachmentController::class, 'update'])
         ->whereNumber(['user', 'attachment'])
-        ->middleware('permission:'.SystemPermission::USER_ATTACHMENTS_UPDATE->value);
+        ->middleware(['permission:'.SystemPermission::USER_ATTACHMENTS_UPDATE->value, 'throttle:uploads']);
     Route::delete('users/{user}/attachments/{attachment}', [UserAttachmentController::class, 'destroy'])
         ->whereNumber(['user', 'attachment'])
         ->middleware('permission:'.SystemPermission::USER_ATTACHMENTS_DELETE->value);

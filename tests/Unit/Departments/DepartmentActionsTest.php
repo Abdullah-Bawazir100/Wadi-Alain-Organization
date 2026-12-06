@@ -22,6 +22,7 @@ use App\Modules\Departments\Domain\Exceptions\DepartmentNotFoundException;
 use App\Modules\Departments\Domain\Repositories\DepartmentRepositoryInterface;
 use App\Shared\ActivityLog\Contracts\ActivityLoggerInterface;
 use App\Shared\ActivityLog\DTOs\RecordActivityDTO;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Mockery;
 use Mockery\Adapter\Phpunit\MockeryPHPUnitIntegration;
 use PHPUnit\Framework\TestCase;
@@ -266,29 +267,35 @@ class DepartmentActionsTest extends TestCase
 
     public function test_get_departments_users_stats_action_delegates_to_repository(): void
     {
-        $collection = collect([
-            new Department(['name' => 'قسم التقنية', 'is_active' => true]),
-        ]);
+        $paginator = new LengthAwarePaginator(
+            [new Department(['name' => 'قسم التقنية', 'is_active' => true])],
+            1,
+            15,
+            1
+        );
 
         $repository = Mockery::mock(DepartmentRepositoryInterface::class);
-        $repository->shouldReceive('getUsersStats')->once()->andReturn($collection);
+        $repository->shouldReceive('getUsersStats')->once()->with(100)->andReturn($paginator);
 
         $action = new GetDepartmentsUsersStatsAction($repository);
 
-        $this->assertSame($collection, $action->execute());
+        $this->assertSame($paginator, $action->execute(250));
     }
 
     public function test_get_departments_with_users_action_delegates_to_repository(): void
     {
-        $collection = collect([
-            new Department(['name' => 'قسم التقنية', 'is_active' => true]),
-        ]);
+        $paginator = new LengthAwarePaginator(
+            [new Department(['name' => 'قسم التقنية', 'is_active' => true])],
+            1,
+            15,
+            1
+        );
 
         $repository = Mockery::mock(DepartmentRepositoryInterface::class);
-        $repository->shouldReceive('getAllWithUsers')->once()->andReturn($collection);
+        $repository->shouldReceive('getAllWithUsers')->once()->with(1)->andReturn($paginator);
 
         $action = new GetDepartmentsWithUsersAction($repository);
 
-        $this->assertSame($collection, $action->execute());
+        $this->assertSame($paginator, $action->execute(0));
     }
 }
