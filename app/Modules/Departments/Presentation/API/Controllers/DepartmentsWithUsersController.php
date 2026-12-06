@@ -19,10 +19,12 @@ class DepartmentsWithUsersController extends Controller
 
     public function __invoke(Request $request): JsonResponse
     {
-        $departments = $this->getDepartmentsWithUsersAction->execute();
+        $perPage = (int) $request->query('per_page', 15);
+        $departments = $this->getDepartmentsWithUsersAction->execute($perPage);
 
-        return $this->success(
-            data: DepartmentWithUsersResource::collection($departments)->resolve($request),
+        return $this->paginated(
+            paginator: $departments,
+            resourceClass: DepartmentWithUsersResource::class,
             message: 'تم جلب الأقسام مع المستخدمين المرتبطين بها بنجاح.',
             statusCode: 200
         );

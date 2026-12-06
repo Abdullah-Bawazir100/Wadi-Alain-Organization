@@ -3,7 +3,7 @@
 namespace App\Modules\Departments\Application\Actions;
 
 use App\Modules\Departments\Domain\Repositories\DepartmentRepositoryInterface;
-use Illuminate\Support\Collection;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 
 class GetDepartmentsUsersStatsAction
 {
@@ -11,8 +11,10 @@ class GetDepartmentsUsersStatsAction
         private readonly DepartmentRepositoryInterface $departmentRepository,
     ) {}
 
-    public function execute(): Collection
+    public function execute(int $perPage = 15): LengthAwarePaginator
     {
-        return $this->departmentRepository->getUsersStats();
+        $clampedPerPage = max(1, min(100, $perPage));
+
+        return $this->departmentRepository->getUsersStats($clampedPerPage);
     }
 }
