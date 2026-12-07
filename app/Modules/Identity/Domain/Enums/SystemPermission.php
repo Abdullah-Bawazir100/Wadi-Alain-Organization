@@ -37,6 +37,10 @@ enum SystemPermission: string
     case ROLES_DELETE = 'roles.delete';
     case USERS_ASSIGN_ROLES = 'users.assign-roles';
 
+    // System Settings Management
+    case SETTINGS_VIEW = 'settings.view';
+    case SETTINGS_UPDATE = 'settings.update';
+
     public const GUARD = 'sanctum';
 
     public function group(): string
@@ -69,6 +73,9 @@ enum SystemPermission: string
             self::ROLES_UPDATE,
             self::ROLES_DELETE,
             self::USERS_ASSIGN_ROLES => 'roles',
+
+            self::SETTINGS_VIEW,
+            self::SETTINGS_UPDATE => 'settings',
         };
     }
 
@@ -102,6 +109,9 @@ enum SystemPermission: string
             self::ROLES_UPDATE => 'تعديل دور',
             self::ROLES_DELETE => 'حذف دور',
             self::USERS_ASSIGN_ROLES => 'إسناد الأدوار للمستخدمين',
+
+            self::SETTINGS_VIEW => 'عرض الإعدادات',
+            self::SETTINGS_UPDATE => 'تعديل الإعدادات',
         };
     }
 
@@ -113,6 +123,7 @@ enum SystemPermission: string
             'departments' => 'إدارة الأقسام',
             'activity_logs' => 'سجل النشاط',
             'roles' => 'إدارة الأدوار والصلاحيات',
+            'settings' => 'إعدادات النظام',
             default => $group,
         };
     }
@@ -128,6 +139,7 @@ enum SystemPermission: string
             'departments',
             'activity_logs',
             'roles',
+            'settings',
         ];
     }
 

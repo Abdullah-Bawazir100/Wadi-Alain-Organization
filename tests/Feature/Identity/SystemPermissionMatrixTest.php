@@ -163,6 +163,15 @@ class SystemPermissionMatrixTest extends TestCase
                 ['POST', '/api/v1/roles/assign-custom', []],
                 ['PUT', "/api/v1/users/{$targetUser->id}/roles", []],
             ],
+
+            // System Settings (3 routes)
+            SystemPermission::SETTINGS_VIEW->value => [
+                ['GET', '/api/v1/settings'],
+            ],
+            SystemPermission::SETTINGS_UPDATE->value => [
+                ['PUT', '/api/v1/settings', []],
+                ['PATCH', '/api/v1/settings', []],
+            ],
         ];
 
         // Ensure every single SystemPermission enum case is represented in this matrix
