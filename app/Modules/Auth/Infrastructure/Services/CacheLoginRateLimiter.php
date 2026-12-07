@@ -3,12 +3,14 @@
 namespace App\Modules\Auth\Infrastructure\Services;
 
 use App\Modules\Auth\Domain\Services\LoginRateLimiterInterface;
+use App\Shared\Settings\Contracts\SecuritySettingsProviderInterface;
 use Illuminate\Cache\RateLimiter;
 
 class CacheLoginRateLimiter implements LoginRateLimiterInterface
 {
     public function __construct(
         private readonly RateLimiter $rateLimiter,
+        private readonly ?SecuritySettingsProviderInterface $securitySettings = null,
     ) {}
 
     public function isLocked(string $key): bool
@@ -35,11 +37,17 @@ class CacheLoginRateLimiter implements LoginRateLimiterInterface
 
     public function maxAttempts(): int
     {
-        return max(1, (int) config('auth.login_lockout.max_attempts', 5));
+        $configured = $this->securitySettings?->loginMaxAttempts()
+            ?? (int) config('auth.login_lockout.max_attempts', 5);
+
+        return max(1, $configured);
     }
 
     private function decaySeconds(): int
     {
-        return max(1, (int) config('auth.login_lockout.decay_minutes', 15)) * 60;
+        $minutes = $this->securitySettings?->loginLockoutMinutes()
+            ?? (int) config('auth.login_lockout.decay_minutes', 15);
+
+        return max(1, $minutes) * 60;
     }
 }

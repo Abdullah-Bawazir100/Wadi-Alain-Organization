@@ -5,3 +5,4 @@ require app_path('Modules/Identity/Presentation/API/Routes/v1.php');
 require app_path('Modules/Departments/Presentation/API/Routes/v1.php');
 require app_path('Modules/Users/Presentation/API/Routes/v1.php');
 require app_path('Modules/ActivityLogs/Presentation/API/Routes/v1.php');
+require app_path('Modules/Settings/Presentation/API/Routes/v1.php');

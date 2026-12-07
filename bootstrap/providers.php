@@ -4,6 +4,7 @@ use App\Modules\ActivityLogs\Infrastructure\Providers\ActivityLogServiceProvider
 use App\Modules\Auth\Infrastructure\Providers\AuthServiceProvider;
 use App\Modules\Departments\Infrastructure\Providers\DepartmentServiceProvider;
 use App\Modules\Identity\Infrastructure\Providers\IdentityServiceProvider;
+use App\Modules\Settings\Infrastructure\Providers\SettingServiceProvider;
 use App\Modules\Users\Infrastructure\Providers\UserServiceProvider;
 use App\Providers\AppServiceProvider;
 
@@ -13,5 +14,6 @@ return [
     AuthServiceProvider::class,
     DepartmentServiceProvider::class,
     IdentityServiceProvider::class,
+    SettingServiceProvider::class,
     UserServiceProvider::class,
 ];

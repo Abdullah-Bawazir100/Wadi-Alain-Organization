@@ -3,6 +3,7 @@
 namespace App\Modules\Auth\Presentation\API\Requests;
 
 use App\Shared\Rules\TrustedEmailRule;
+use App\Shared\Settings\Contracts\SecuritySettingsProviderInterface;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -32,10 +33,11 @@ class ChangePasswordRequest extends FormRequest
     {
         $user = $this->user();
         $emailRequired = $user === null || $user->email === null;
+        $minLength = $this->passwordMinLength();
 
         return [
             'current_password' => ['required', 'string'],
-            'new_password' => ['required', 'string', 'min:8', 'confirmed'],
+            'new_password' => ['required', 'string', "min:{$minLength}", 'confirmed'],
             'email' => [
                 $emailRequired ? 'required' : 'sometimes',
                 'string',
@@ -59,7 +61,7 @@ class ChangePasswordRequest extends FormRequest
 
             'new_password.required' => 'كلمة المرور الجديدة مطلوبة.',
             'new_password.string' => 'كلمة المرور الجديدة يجب أن تكون نصا.',
-            'new_password.min' => 'كلمة المرور الجديدة يجب ألا تقل عن 8 أحرف.',
+            'new_password.min' => $this->passwordMinLengthMessage(),
             'new_password.confirmed' => 'تأكيد كلمة المرور الجديدة غير متطابق.',
 
             'email.required' => 'البريد الإلكتروني مطلوب لإكمال إعداد الحساب.',
@@ -71,5 +73,22 @@ class ChangePasswordRequest extends FormRequest
             'device_name.string' => 'اسم الجهاز يجب أن يكون نصا.',
             'device_name.max' => 'اسم الجهاز يجب ألا يتجاوز 100 حرف.',
         ];
+    }
+
+    private function passwordMinLength(): int
+    {
+        if (app()->bound(SecuritySettingsProviderInterface::class)) {
+            return max(6, app(SecuritySettingsProviderInterface::class)->passwordMinLength());
+        }
+
+        return max(6, (int) config('auth.password_min_length', 8));
+    }
+
+    private function passwordMinLengthMessage(): string
+    {
+        $min = $this->passwordMinLength();
+        $unit = $min <= 10 ? 'أحرف' : 'حرفا';
+
+        return "كلمة المرور الجديدة يجب ألا تقل عن {$min} {$unit}.";
     }
 }
