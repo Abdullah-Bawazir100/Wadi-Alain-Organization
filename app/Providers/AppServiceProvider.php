@@ -4,9 +4,12 @@ namespace App\Providers;
 
 use App\Shared\Cache\Contracts\ResponseCacheInvalidatorInterface;
 use App\Shared\Cache\Services\SpatieResponseCacheInvalidator;
+use App\Shared\Mail\Contracts\OtpEmailSenderInterface;
+use App\Shared\Mail\Services\LaravelMailOtpEmailSender;
 use App\Shared\Storage\Contracts\FileStorageInterface;
 use App\Shared\Storage\Services\LaravelFileStorage;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
@@ -27,6 +30,18 @@ class AppServiceProvider extends ServiceProvider
             FileStorageInterface::class,
             LaravelFileStorage::class
         );
+
+        $this->app->bind(OtpEmailSenderInterface::class, static function (Application $app): OtpEmailSenderInterface {
+            $driver = (string) config('auth.password_reset_otp.sender_driver', 'laravel_mail');
+            /** @var array<string, class-string<OtpEmailSenderInterface>> $drivers */
+            $drivers = (array) config('auth.password_reset_otp.sender_drivers', []);
+            $concrete = $drivers[$driver] ?? (class_exists($driver) ? $driver : LaravelMailOtpEmailSender::class);
+
+            /** @var OtpEmailSenderInterface $sender */
+            $sender = $app->make($concrete);
+
+            return $sender;
+        });
     }
 
     /**
@@ -44,6 +59,14 @@ class AppServiceProvider extends ServiceProvider
             $maxAttempts = max(1, (int) env('AUTH_PASSWORD_RATE_LIMIT_PER_MINUTE', 10));
 
             return Limit::perMinute($maxAttempts)->by((string) ($request->user()?->id ?? $request->ip()));
+        });
+
+        RateLimiter::for('auth-otp', static function (Request $request): Limit {
+            $maxAttempts = max(1, (int) env('AUTH_OTP_RATE_LIMIT_PER_MINUTE', 10));
+            $email = strtolower(trim((string) $request->input('email', '')));
+            $identifier = $email !== '' ? "{$email}|{$request->ip()}" : (string) $request->ip();
+
+            return Limit::perMinute($maxAttempts)->by($identifier);
         });
 
         RateLimiter::for('uploads', static function (Request $request): Limit {

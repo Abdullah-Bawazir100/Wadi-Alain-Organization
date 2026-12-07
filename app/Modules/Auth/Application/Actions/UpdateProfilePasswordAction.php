@@ -24,7 +24,9 @@ class UpdateProfilePasswordAction
      */
     public function execute(User $user, UpdateProfilePasswordDTO $dto): User
     {
-        if ($this->hasher->check($dto->newPassword, $user->password)) {
+        $isPasswordResetFlow = $this->isPasswordResetToken($user);
+
+        if (! $isPasswordResetFlow && $this->hasher->check($dto->newPassword, $user->password)) {
             throw new PasswordReusedException;
         }
 
@@ -32,20 +34,33 @@ class UpdateProfilePasswordAction
             fn () => $this->authRepository->updatePassword($user, $dto->newPassword)
         );
 
-        $this->authRepository->revokeOtherTokens($user);
+        if ($isPasswordResetFlow) {
+            $this->authRepository->revokeAllTokens($user);
+        } else {
+            $this->authRepository->revokeOtherTokens($user);
+        }
 
         $this->activityLogger->record(new RecordActivityDTO(
             logName: 'auth',
             event: ActivityEvent::PASSWORD_CHANGED->value,
-            description: "قام المستخدم ({$updatedUser->name}) بتحديث كلمة المرور من ملفه الشخصي.",
+            description: $isPasswordResetFlow
+                ? "قام المستخدم ({$updatedUser->name}) باستعادة وتحديث كلمة المرور."
+                : "قام المستخدم ({$updatedUser->name}) بتحديث كلمة المرور من ملفه الشخصي.",
             subject: $updatedUser,
             causer: $updatedUser,
             properties: array_filter([
                 'ip_address' => $dto->ipAddress,
-                'source' => 'profile',
+                'source' => $isPasswordResetFlow ? 'forgot_password' : 'profile',
             ], static fn (mixed $value): bool => $value !== null),
         ));
 
         return $updatedUser;
+    }
+
+    public function isPasswordResetToken(User $user): bool
+    {
+        return $user->currentAccessToken() !== null
+            && $user->tokenCan(VerifyPasswordResetOtpAction::RESET_PASSWORD_ABILITY)
+            && ! $user->tokenCan('*');
     }
 }

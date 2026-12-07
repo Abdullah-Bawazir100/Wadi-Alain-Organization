@@ -14,6 +14,7 @@ enum ActivityEvent: string
     case LOGGED_IN = 'logged_in';
     case LOGGED_OUT = 'logged_out';
     case PASSWORD_CHANGED = 'password_changed';
+    case PASSWORD_RESET_REQUESTED = 'password_reset_requested';
     case LOGIN_LOCKED = 'login_locked';
 
     public function label(): string
@@ -29,6 +30,7 @@ enum ActivityEvent: string
             self::LOGGED_IN => 'تسجيل دخول',
             self::LOGGED_OUT => 'تسجيل خروج',
             self::PASSWORD_CHANGED => 'تغيير كلمة المرور',
+            self::PASSWORD_RESET_REQUESTED => 'طلب استعادة كلمة المرور',
             self::LOGIN_LOCKED => 'إقفال تسجيل الدخول',
         };
     }

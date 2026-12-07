@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\User;
+use App\Shared\Mail\Services\LaravelMailOtpEmailSender;
 
 return [
 
@@ -121,6 +122,18 @@ return [
     'login_lockout' => [
         'max_attempts' => (int) env('AUTH_LOGIN_MAX_ATTEMPTS', 5),
         'decay_minutes' => (int) env('AUTH_LOGIN_LOCKOUT_MINUTES', 15),
+    ],
+
+    'password_reset_otp' => [
+        'sender_driver' => (string) env('AUTH_OTP_SENDER_DRIVER', 'laravel_mail'),
+        'sender_drivers' => [
+            'laravel_mail' => LaravelMailOtpEmailSender::class,
+        ],
+        'expose_code_in_response' => (bool) env('AUTH_OTP_EXPOSE_CODE', true),
+        'expires_seconds' => (int) env('AUTH_OTP_EXPIRES_SECONDS', 120),
+        'resend_cooldown_seconds' => (int) env('AUTH_OTP_RESEND_COOLDOWN_SECONDS', 60),
+        'max_attempts' => (int) env('AUTH_OTP_MAX_ATTEMPTS', 5),
+        'reset_token_ttl_minutes' => (int) env('AUTH_RESET_TOKEN_TTL_MINUTES', 10),
     ],
 
     'email_validation' => [
