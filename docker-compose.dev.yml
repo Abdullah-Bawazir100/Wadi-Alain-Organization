@@ -44,6 +44,12 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: 6379
 
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
+      AWS_DEFAULT_REGION: eu-north-1
+      AWS_BUCKET: al9wel
+      AWS_USE_PATH_STYLE_ENDPOINT: "false"
+
     depends_on:
       mysql:
         condition: service_healthy
