@@ -7,15 +7,22 @@ use App\Models\User;
 use App\Modules\Auth\Application\Actions\ChangePasswordAction;
 use App\Modules\Auth\Application\Actions\LoginAction;
 use App\Modules\Auth\Application\Actions\LogoutAction;
+use App\Modules\Auth\Application\Actions\SendPasswordResetOtpAction;
 use App\Modules\Auth\Application\Actions\UpdateProfilePasswordAction;
+use App\Modules\Auth\Application\Actions\VerifyPasswordResetOtpAction;
 use App\Modules\Auth\Application\DTOs\ChangePasswordDTO;
 use App\Modules\Auth\Application\DTOs\LoginDTO;
 use App\Modules\Auth\Application\DTOs\LogoutDTO;
+use App\Modules\Auth\Application\DTOs\SendPasswordResetOtpDTO;
+use App\Modules\Auth\Application\DTOs\SendPasswordResetOtpResultDTO;
 use App\Modules\Auth\Application\DTOs\UpdateProfilePasswordDTO;
+use App\Modules\Auth\Application\DTOs\VerifyPasswordResetOtpDTO;
 use App\Modules\Auth\Presentation\API\Requests\ChangePasswordRequest;
+use App\Modules\Auth\Presentation\API\Requests\ForgotPasswordRequest;
 use App\Modules\Auth\Presentation\API\Requests\LoginRequest;
 use App\Modules\Auth\Presentation\API\Requests\LogoutRequest;
 use App\Modules\Auth\Presentation\API\Requests\UpdateProfilePasswordRequest;
+use App\Modules\Auth\Presentation\API\Requests\VerifyPasswordResetOtpRequest;
 use App\Modules\Users\Presentation\API\Resources\UserResource;
 use App\Shared\Traits\ApiResponseTrait;
 use Illuminate\Http\JsonResponse;
@@ -29,6 +36,8 @@ class AuthController extends Controller
         private readonly LoginAction $loginAction,
         private readonly ChangePasswordAction $changePasswordAction,
         private readonly UpdateProfilePasswordAction $updateProfilePasswordAction,
+        private readonly SendPasswordResetOtpAction $sendPasswordResetOtpAction,
+        private readonly VerifyPasswordResetOtpAction $verifyPasswordResetOtpAction,
         private readonly LogoutAction $logoutAction,
     ) {}
 
@@ -48,6 +57,60 @@ class AuthController extends Controller
             message: $mustChangePassword
                 ? 'يجب تغيير كلمة المرور الافتراضية وتحديث البريد الإلكتروني قبل الدخول إلى النظام.'
                 : 'تم تسجيل الدخول بنجاح.',
+            statusCode: 200
+        );
+    }
+
+    public function forgotPassword(ForgotPasswordRequest $request): JsonResponse
+    {
+        $dto = SendPasswordResetOtpDTO::fromArray(
+            data: $request->validated(),
+            isResend: false,
+            ipAddress: $request->ip(),
+        );
+
+        $result = $this->sendPasswordResetOtpAction->execute($dto);
+
+        return $this->success(
+            data: $this->formatOtpSentResponse($result),
+            message: 'تم إرسال رمز التحقق المكون من 6 أرقام إلى بريدك الإلكتروني.',
+            statusCode: 200
+        );
+    }
+
+    public function resendOtp(ForgotPasswordRequest $request): JsonResponse
+    {
+        $dto = SendPasswordResetOtpDTO::fromArray(
+            data: $request->validated(),
+            isResend: true,
+            ipAddress: $request->ip(),
+        );
+
+        $result = $this->sendPasswordResetOtpAction->execute($dto);
+
+        return $this->success(
+            data: $this->formatOtpSentResponse($result),
+            message: 'تم إعادة إرسال رمز التحقق إلى بريدك الإلكتروني.',
+            statusCode: 200
+        );
+    }
+
+    public function verifyOtp(VerifyPasswordResetOtpRequest $request): JsonResponse
+    {
+        $dto = VerifyPasswordResetOtpDTO::fromArray(
+            data: $request->validated(),
+            ipAddress: $request->ip(),
+        );
+
+        $result = $this->verifyPasswordResetOtpAction->execute($dto);
+
+        return $this->success(
+            data: [
+                'reset_token' => $result->resetToken,
+                'token_type' => $result->tokenType,
+                'expires_in_seconds' => $result->expiresInSeconds,
+            ],
+            message: 'تم التحقق من الرمز بنجاح. يمكنك الآن تعيين كلمة المرور الجديدة.',
             statusCode: 200
         );
     }
@@ -106,13 +169,35 @@ class AuthController extends Controller
         /** @var User $user */
         $user = $request->user();
 
+        $isResetFlow = $this->updateProfilePasswordAction->isPasswordResetToken($user);
         $dto = UpdateProfilePasswordDTO::fromArray($request->validated(), $request->ip());
         $updatedUser = $this->updateProfilePasswordAction->execute($user, $dto);
 
         return $this->success(
             data: new UserResource($updatedUser),
-            message: 'تم تحديث كلمة المرور بنجاح.',
+            message: $isResetFlow
+                ? 'تم تحديث كلمة المرور بنجاح. يمكنك الآن تسجيل الدخول بكلمة المرور الجديدة.'
+                : 'تم تحديث كلمة المرور بنجاح.',
             statusCode: 200
         );
+    }
+
+    /**
+     * @return array<string, int|string>
+     */
+    private function formatOtpSentResponse(SendPasswordResetOtpResultDTO $result): array
+    {
+        $payload = [
+            'email' => $result->email,
+        ];
+
+        if ((bool) config('auth.password_reset_otp.expose_code_in_response', true)) {
+            $payload['code'] = $result->code;
+        }
+
+        $payload['expires_in_seconds'] = $result->expiresInSeconds;
+        $payload['resend_after_seconds'] = $result->resendAfterSeconds;
+
+        return $payload;
     }
 }

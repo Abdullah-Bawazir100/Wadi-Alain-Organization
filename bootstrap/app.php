@@ -1,5 +1,6 @@
 <?php
 
+use App\Modules\Auth\Presentation\API\Middleware\EnsureCanUpdatePassword;
 use App\Modules\Auth\Presentation\API\Middleware\EnsurePasswordChanged;
 use App\Modules\Auth\Presentation\API\Middleware\EnsureUserIsActive;
 use App\Shared\Exceptions\DomainException;
@@ -29,6 +30,7 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'user.active' => EnsureUserIsActive::class,
             'password.changed' => EnsurePasswordChanged::class,
+            'password.updatable' => EnsureCanUpdatePassword::class,
             'role' => RoleMiddleware::class,
             'permission' => PermissionMiddleware::class,
             'role_or_permission' => RoleOrPermissionMiddleware::class,
