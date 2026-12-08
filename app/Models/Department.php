@@ -51,7 +51,7 @@ class Department extends Model
     protected function activityLogDescription(string $eventName): string
     {
         return match ($eventName) {
-            'created' => "تم إنشاء القسم ({$this->name}).",
+            'created' => "تم إنشاء القسم ({$this->name}) وفتح المجلد الخاص به في الأرشيف.",
             'updated' => "تم تحديث القسم ({$this->name}).",
             'deleted' => "تم حذف القسم ({$this->name}).",
             default => parent::activityLogDescription($eventName),

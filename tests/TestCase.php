@@ -7,11 +7,19 @@ use App\Modules\Identity\Domain\Enums\SystemPermission;
 use App\Modules\Identity\Domain\Enums\SystemRole;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
 use Spatie\Permission\Models\Role;
 
 abstract class TestCase extends BaseTestCase
 {
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Storage::fake('s3');
+    }
+
     protected function actingAsSuperAdmin(?User $user = null): User
     {
         if (! Role::query()->where('name', SystemRole::SUPER_ADMIN->value)->where('guard_name', SystemPermission::GUARD)->exists()) {

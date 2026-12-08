@@ -66,11 +66,11 @@ class DepartmentController extends Controller
     public function store(StoreDepartmentRequest $request): JsonResponse
     {
         $dto = CreateDepartmentDTO::fromArray($request->validated());
-        $department = $this->createDepartmentAction->execute($dto);
+        $department = $this->createDepartmentAction->execute($dto, $request->user());
 
         return $this->success(
             data: new DepartmentResource($department),
-            message: 'تم إنشاء القسم بنجاح.',
+            message: 'تم إنشاء القسم وفتح المجلد الخاص به في الأرشيف بنجاح.',
             statusCode: 201
         );
     }
