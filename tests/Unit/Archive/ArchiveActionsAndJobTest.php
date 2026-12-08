@@ -2,22 +2,33 @@
 
 namespace Tests\Unit\Archive;
 
+use App\Models\Department;
 use App\Models\File;
 use App\Models\Folder;
 use App\Models\User;
 use App\Modules\Archive\Application\Actions\CreateFolderAction;
+use App\Modules\Archive\Application\Actions\MoveFolderAction;
+use App\Modules\Archive\Application\Actions\UpdateFolderAction;
 use App\Modules\Archive\Application\DTOs\CreateFolderDTO;
+use App\Modules\Archive\Application\DTOs\MoveFolderDTO;
+use App\Modules\Archive\Application\DTOs\UpdateFolderDTO;
 use App\Modules\Archive\Application\Jobs\UploadArchiveFileToS3Job;
 use App\Modules\Archive\Domain\Contracts\ArchiveCloudStorageInterface;
 use App\Modules\Archive\Domain\Exceptions\DuplicateFolderNameException;
+use App\Modules\Archive\Domain\Exceptions\InvalidFolderMoveTargetException;
+use App\Modules\Archive\Domain\Exceptions\ProtectedArchiveFolderException;
+use App\Modules\Archive\Domain\Exceptions\UnauthorizedDepartmentFolderAccessException;
 use App\Modules\Archive\Domain\Repositories\FileRepositoryInterface;
 use App\Modules\Archive\Domain\Repositories\FolderRepositoryInterface;
+use App\Modules\Archive\Domain\Services\ArchiveFolderAccessGuard;
+use App\Modules\Identity\Domain\Enums\SystemRole;
 use App\Shared\ActivityLog\Contracts\ActivityLoggerInterface;
 use App\Shared\ActivityLog\DTOs\RecordActivityDTO;
 use App\Shared\Cache\Contracts\ResponseCacheInvalidatorInterface;
 use Mockery;
 use Mockery\Adapter\Phpunit\MockeryPHPUnitIntegration;
 use PHPUnit\Framework\TestCase;
+use Spatie\Permission\Models\Role;
 
 class ArchiveActionsAndJobTest extends TestCase
 {
@@ -195,5 +206,218 @@ class ArchiveActionsAndJobTest extends TestCase
 
         $job = new UploadArchiveFileToS3Job(fileId: 55, stagedPath: 'archive-staging/temp.pdf');
         $job->handle($fileRepo, $cloudStorage, $logger, $cache);
+    }
+
+    public function test_move_folder_action_protects_root_and_department_folders_and_prevents_cycles(): void
+    {
+        $root = new Folder;
+        $root->forceFill(['id' => 1, 'name' => 'wadi-alain-archive', 'parent_id' => null, 'department_id' => null]);
+
+        $deptFolder = new Folder;
+        $deptFolder->forceFill(['id' => 2, 'name' => 'قسم المالية', 'parent_id' => 1, 'department_id' => 10]);
+
+        $subFolder = new Folder;
+        $subFolder->forceFill(['id' => 3, 'name' => 'عقود', 'parent_id' => 2, 'department_id' => 10]);
+
+        $childFolder = new Folder;
+        $childFolder->forceFill(['id' => 4, 'name' => '2026', 'parent_id' => 3, 'department_id' => 10]);
+
+        $dept = new Department;
+        $dept->forceFill(['id' => 10, 'name' => 'قسم المالية', 'is_active' => true]);
+
+        $deptActor = new User;
+        $deptActor->exists = true;
+        $deptActor->forceFill(['id' => 7, 'name' => 'موظف المالية']);
+        $deptActor->setRelation('roles', collect());
+        $deptActor->setRelation('departments', collect([$dept]));
+
+        $folderRepo = Mockery::mock(FolderRepositoryInterface::class);
+        $fileRepo = Mockery::mock(FileRepositoryInterface::class);
+        $cloudStorage = Mockery::mock(ArchiveCloudStorageInterface::class);
+        $logger = Mockery::mock(ActivityLoggerInterface::class);
+        $cache = Mockery::mock(ResponseCacheInvalidatorInterface::class);
+
+        $cloudStorage->shouldReceive('rootFolder')->times(3)->andReturn('wadi-alain-archive');
+        $folderRepo->shouldReceive('findRootFolder')->times(3)->with('wadi-alain-archive')->andReturn($root);
+
+        $action = new MoveFolderAction($folderRepo, $fileRepo, $cloudStorage, $logger, $cache);
+
+        // 1. Cannot move Root Folder
+        $folderRepo->shouldReceive('findById')->once()->with(1)->andReturn($root);
+        try {
+            $action->execute(new MoveFolderDTO(folderId: 1, targetParentId: 2), $deptActor);
+            $this->fail('Expected ProtectedArchiveFolderException for root folder');
+        } catch (ProtectedArchiveFolderException $e) {
+            $this->assertSame(409, $e->getCode());
+        }
+
+        // 2. Cannot move Department Main Folder
+        $folderRepo->shouldReceive('findById')->once()->with(2)->andReturn($deptFolder);
+        try {
+            $action->execute(new MoveFolderDTO(folderId: 2, targetParentId: null), $deptActor);
+            $this->fail('Expected ProtectedArchiveFolderException for department main folder');
+        } catch (ProtectedArchiveFolderException $e) {
+            $this->assertSame(409, $e->getCode());
+        }
+
+        // 3. Cannot move folder into its own descendant
+        $folderRepo->shouldReceive('findById')->once()->with(3)->andReturn($subFolder);
+        $folderRepo->shouldReceive('findById')->once()->with(4)->andReturn($childFolder);
+        $folderRepo->shouldReceive('collectSubtreeFolderIds')->once()->with(3)->andReturn([3, 4]);
+
+        $this->expectException(InvalidFolderMoveTargetException::class);
+        $this->expectExceptionCode(422);
+
+        $action->execute(new MoveFolderDTO(folderId: 3, targetParentId: 4), $deptActor);
+    }
+
+    public function test_update_folder_action_enforces_non_super_admin_restrictions_and_allows_super_admin_on_root(): void
+    {
+        $root = new Folder;
+        $root->forceFill(['id' => 1, 'name' => 'wadi-alain-archive', 'parent_id' => null, 'department_id' => null]);
+
+        $deptFolder = new Folder;
+        $deptFolder->forceFill(['id' => 2, 'name' => 'قسم المالية', 'parent_id' => 1, 'department_id' => 10]);
+
+        $subFolder = new Folder;
+        $subFolder->forceFill(['id' => 3, 'name' => 'عقود', 'parent_id' => 2, 'department_id' => 10]);
+
+        $otherDeptSubFolder = new Folder;
+        $otherDeptSubFolder->forceFill(['id' => 4, 'name' => 'ملفات سرية', 'parent_id' => 9, 'department_id' => 20]);
+
+        $dept = new Department;
+        $dept->forceFill(['id' => 10, 'name' => 'قسم المالية', 'is_active' => true]);
+
+        $deptActor = new User;
+        $deptActor->exists = true;
+        $deptActor->forceFill(['id' => 7, 'name' => 'موظف المالية']);
+        $deptActor->setRelation('roles', collect());
+        $deptActor->setRelation('departments', collect([$dept]));
+
+        /** @var Role $superAdminRole */
+        $superAdminRole = (new \ReflectionClass(Role::class))->newInstanceWithoutConstructor();
+        $superAdminRole->setRawAttributes(['name' => SystemRole::SUPER_ADMIN->value]);
+
+        $superAdmin = new User;
+        $superAdmin->exists = true;
+        $superAdmin->forceFill(['id' => 1, 'name' => 'مدير النظام']);
+        $superAdmin->setRelation('roles', collect([$superAdminRole]));
+
+        $folderRepo = Mockery::mock(FolderRepositoryInterface::class);
+        $fileRepo = Mockery::mock(FileRepositoryInterface::class);
+        $cloudStorage = Mockery::mock(ArchiveCloudStorageInterface::class);
+        $logger = Mockery::mock(ActivityLoggerInterface::class);
+        $cache = Mockery::mock(ResponseCacheInvalidatorInterface::class);
+
+        $cloudStorage->shouldReceive('rootFolder')->times(5)->andReturn('wadi-alain-archive');
+        $folderRepo->shouldReceive('findRootFolder')->times(5)->with('wadi-alain-archive')->andReturn($root);
+
+        $action = new UpdateFolderAction($folderRepo, $fileRepo, $cloudStorage, $logger, $cache);
+
+        // 1. Non-super-admin cannot update Root Folder (409)
+        $folderRepo->shouldReceive('findById')->once()->with(1)->andReturn($root);
+        try {
+            $action->execute(new UpdateFolderDTO(folderId: 1, name: 'new-root'), $deptActor);
+            $this->fail('Expected ProtectedArchiveFolderException for root folder');
+        } catch (ProtectedArchiveFolderException $e) {
+            $this->assertSame(409, $e->getCode());
+        }
+
+        // 2. Non-super-admin cannot update Department Main Folder (409)
+        $folderRepo->shouldReceive('findById')->once()->with(2)->andReturn($deptFolder);
+        try {
+            $action->execute(new UpdateFolderDTO(folderId: 2, name: 'قسم جديد'), $deptActor);
+            $this->fail('Expected ProtectedArchiveFolderException for department main folder');
+        } catch (ProtectedArchiveFolderException $e) {
+            $this->assertSame(409, $e->getCode());
+        }
+
+        // 3. Non-super-admin cannot update another department's subfolder (403)
+        $folderRepo->shouldReceive('findById')->once()->with(4)->andReturn($otherDeptSubFolder);
+        try {
+            $action->execute(new UpdateFolderDTO(folderId: 4, name: 'اسم معدل'), $deptActor);
+            $this->fail('Expected UnauthorizedDepartmentFolderAccessException for other department folder');
+        } catch (UnauthorizedDepartmentFolderAccessException $e) {
+            $this->assertSame(403, $e->getCode());
+        }
+
+        // 4. Super Admin CAN update Root Folder (checks sibling with parent_id = null)
+        $renamedRoot = new Folder;
+        $renamedRoot->forceFill(['id' => 1, 'name' => 'main-org-archive', 'parent_id' => null, 'department_id' => null]);
+
+        $folderRepo->shouldReceive('findById')->once()->with(1)->andReturn($root);
+        $folderRepo->shouldReceive('existsSiblingWithName')->once()->with('main-org-archive', null, 1)->andReturn(false);
+        $folderRepo->shouldReceive('collectSubtreeFolderIds')->once()->with(1)->andReturn([1]);
+        $fileRepo->shouldReceive('hasInFlightUploadsInFolders')->once()->with([1])->andReturn(false);
+        $folderRepo->shouldReceive('resolveAncestorChain')->once()->with($root)->andReturn([['id' => 1, 'name' => 'wadi-alain-archive']]);
+        $cloudStorage->shouldReceive('buildFolderS3Path')->once()->with(['wadi-alain-archive'])->andReturn('wadi-alain-archive');
+        $folderRepo->shouldReceive('updateName')->once()->with($root, 'main-org-archive')->andReturn($renamedRoot);
+        $folderRepo->shouldReceive('resolveAncestorChain')->once()->with($renamedRoot)->andReturn([['id' => 1, 'name' => 'main-org-archive']]);
+        $cloudStorage->shouldReceive('buildFolderS3Path')->once()->with(['main-org-archive'])->andReturn('main-org-archive');
+        $fileRepo->shouldReceive('getUploadedFilesInFolders')->once()->with([1])->andReturn(collect());
+        $cloudStorage->shouldReceive('isCloudConfigured')->once()->andReturn(false);
+        $cache->shouldReceive('clear')->once();
+        $logger->shouldReceive('record')->once();
+
+        $updatedRoot = $action->execute(new UpdateFolderDTO(folderId: 1, name: 'main-org-archive'), $superAdmin);
+        $this->assertSame('main-org-archive', $updatedRoot->name);
+
+        // 5. Non-super-admin in own department reaches duplicate sibling check
+        $folderRepo->shouldReceive('findById')->once()->with(3)->andReturn($subFolder);
+        $folderRepo->shouldReceive('existsSiblingWithName')->once()->with('فواتير', 2, 3)->andReturn(true);
+
+        $this->expectException(DuplicateFolderNameException::class);
+        $this->expectExceptionCode(409);
+
+        $action->execute(new UpdateFolderDTO(folderId: 3, name: 'فواتير'), $deptActor);
+    }
+
+    public function test_archive_folder_access_guard_scopes_move_for_non_super_admin_to_own_department_or_root(): void
+    {
+        $guard = new ArchiveFolderAccessGuard;
+
+        $root = new Folder;
+        $root->forceFill(['id' => 1, 'name' => 'wadi-alain-archive', 'parent_id' => null, 'department_id' => null]);
+
+        $generalFolder = new Folder;
+        $generalFolder->forceFill(['id' => 5, 'name' => 'أرشيف عام', 'parent_id' => 1, 'department_id' => null]);
+
+        $ownDeptFolder = new Folder;
+        $ownDeptFolder->forceFill(['id' => 10, 'name' => 'قسم الموارد', 'parent_id' => 1, 'department_id' => 1]);
+
+        $ownSubFolder = new Folder;
+        $ownSubFolder->forceFill(['id' => 11, 'name' => 'عقود', 'parent_id' => 10, 'department_id' => 1]);
+
+        $otherDeptFolder = new Folder;
+        $otherDeptFolder->forceFill(['id' => 20, 'name' => 'قسم المالية', 'parent_id' => 1, 'department_id' => 2]);
+
+        $dept = new Department;
+        $dept->forceFill(['id' => 1, 'name' => 'قسم الموارد', 'is_active' => true]);
+
+        $employee = new User;
+        $employee->exists = true;
+        $employee->forceFill(['id' => 9]);
+        $employee->setRelation('roles', collect());
+        $employee->setRelation('departments', collect([$dept]));
+
+        // Allowed: move within own department OR directly to Root Folder
+        $guard->assertCanMoveFolder($employee, $ownSubFolder, $ownDeptFolder, $root);
+        $guard->assertCanMoveFolder($employee, $ownSubFolder, $root, $root);
+
+        // Forbidden: move into another department
+        try {
+            $guard->assertCanMoveFolder($employee, $ownSubFolder, $otherDeptFolder, $root);
+            $this->fail('Expected 403 when moving to another department');
+        } catch (UnauthorizedDepartmentFolderAccessException $e) {
+            $this->assertSame(403, $e->getCode());
+        }
+
+        // Forbidden: move into a non-root general folder
+        try {
+            $guard->assertCanMoveFolder($employee, $ownSubFolder, $generalFolder, $root);
+            $this->fail('Expected 403 when moving to a non-root general folder');
+        } catch (UnauthorizedDepartmentFolderAccessException $e) {
+            $this->assertSame(403, $e->getCode());
+        }
     }
 }

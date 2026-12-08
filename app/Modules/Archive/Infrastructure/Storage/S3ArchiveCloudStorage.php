@@ -2,6 +2,7 @@
 
 namespace App\Modules\Archive\Infrastructure\Storage;
 
+use App\Models\Folder;
 use App\Modules\Archive\Domain\Contracts\ArchiveCloudStorageInterface;
 use App\Modules\Archive\Domain\Exceptions\ArchiveStorageException;
 use Illuminate\Filesystem\FilesystemAdapter;
@@ -17,6 +18,31 @@ class S3ArchiveCloudStorage implements ArchiveCloudStorageInterface
     private const STAGING_DIRECTORY = 'archive-staging';
 
     public function rootFolder(): string
+    {
+        try {
+            if (function_exists('app') && app()->bound('db')) {
+                $roots = Folder::query()
+                    ->whereNull('parent_id')
+                    ->orderBy('id')
+                    ->limit(2)
+                    ->pluck('name');
+
+                if ($roots->count() === 1) {
+                    $sanitizedDb = $this->sanitizeSegment((string) $roots->first());
+
+                    if ($sanitizedDb !== '') {
+                        return $sanitizedDb;
+                    }
+                }
+            }
+        } catch (Throwable) {
+            // Fallback to configured root folder name when database is unavailable
+        }
+
+        return $this->configuredRootFolder();
+    }
+
+    public function configuredRootFolder(): string
     {
         $configured = (string) config('filesystems.archive_root_folder', 'wadi-alain-archive');
         $sanitized = $this->sanitizeSegment($configured);
@@ -198,6 +224,64 @@ class S3ArchiveCloudStorage implements ArchiveCloudStorageInterface
                 'staged_path' => $stagedPath,
                 'error' => $exception->getMessage(),
             ]);
+        }
+    }
+
+    public function moveObjectOnCloud(string $fromStorageKey, string $toStorageKey): void
+    {
+        if ($fromStorageKey === $toStorageKey) {
+            return;
+        }
+
+        try {
+            $disk = $this->archiveDisk();
+
+            if (! $disk->exists($fromStorageKey)) {
+                return;
+            }
+
+            if (! $disk->move($fromStorageKey, $toStorageKey)) {
+                throw new ArchiveStorageException('تعذر نقل الملف إلى المسار الجديد على AWS S3.');
+            }
+        } catch (ArchiveStorageException $exception) {
+            throw $exception;
+        } catch (Throwable $exception) {
+            Log::error('Failed to move archive object on S3.', [
+                'from' => $fromStorageKey,
+                'to' => $toStorageKey,
+                'error' => $exception->getMessage(),
+            ]);
+
+            throw new ArchiveStorageException(
+                message: 'تعذر نقل محتويات المجلد على AWS S3.',
+                previous: $exception,
+            );
+        }
+    }
+
+    public function deleteDirectoryOnCloud(string $s3DirectoryPath): void
+    {
+        $root = $this->rootFolder();
+        $trimmed = trim($s3DirectoryPath, '/');
+
+        if ($trimmed === '' || mb_strtolower($trimmed) === mb_strtolower($root)) {
+            return;
+        }
+
+        try {
+            $disk = $this->archiveDisk();
+            $disk->deleteDirectory($trimmed);
+            $disk->delete($trimmed.'/');
+        } catch (Throwable $exception) {
+            Log::error('Failed to delete old archive folder prefix on S3.', [
+                'path' => $trimmed,
+                'error' => $exception->getMessage(),
+            ]);
+
+            throw new ArchiveStorageException(
+                message: 'تعذر حذف مسار المجلد القديم من AWS S3 (تحقق من صلاحية s3:DeleteObject): '.$exception->getMessage(),
+                previous: $exception,
+            );
         }
     }
 

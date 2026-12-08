@@ -7,6 +7,7 @@ use App\Modules\Archive\Application\DTOs\FileFilterDTO;
 use App\Modules\Archive\Domain\Repositories\FileRepositoryInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
 
 class FileRepositoryImplementation implements FileRepositoryInterface
 {
@@ -35,6 +36,38 @@ class FileRepositoryImplementation implements FileRepositoryInterface
         $file->forceFill(['status' => $status])->save();
 
         return $file->refresh()->load(['folder:id,name,department_id,parent_id', 'uploader:id,name']);
+    }
+
+    public function hasInFlightUploadsInFolders(array $folderIds): bool
+    {
+        if ($folderIds === []) {
+            return false;
+        }
+
+        return File::query()
+            ->whereIn('folder_id', $folderIds)
+            ->whereIn('status', [File::STATUS_PENDING, File::STATUS_UPLOADING])
+            ->exists();
+    }
+
+    public function getUploadedFilesInFolders(array $folderIds): Collection
+    {
+        if ($folderIds === []) {
+            return collect();
+        }
+
+        return File::query()
+            ->whereIn('folder_id', $folderIds)
+            ->where('status', File::STATUS_UPLOADED)
+            ->orderBy('id')
+            ->get();
+    }
+
+    public function updateStorageKey(int $fileId, string $newStorageKey): void
+    {
+        File::query()
+            ->whereKey($fileId)
+            ->update(['storage_key' => $newStorageKey]);
     }
 
     public function paginate(FileFilterDTO $filter): LengthAwarePaginator

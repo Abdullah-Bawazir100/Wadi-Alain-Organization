@@ -9,12 +9,15 @@ use App\Modules\Auth\Domain\Services\UserDepartmentAccessGuard;
 use App\Modules\Departments\Application\DTOs\UpdateDepartmentDTO;
 use App\Modules\Departments\Domain\Exceptions\DepartmentNotFoundException;
 use App\Modules\Departments\Domain\Repositories\DepartmentRepositoryInterface;
+use App\Shared\Archive\Contracts\DepartmentArchiveProvisionerInterface;
+use Illuminate\Support\Facades\DB;
 
 class UpdateDepartmentAction
 {
     public function __construct(
         private readonly DepartmentRepositoryInterface $departmentRepository,
         private readonly UserDepartmentAccessGuard $userDepartmentAccessGuard = new UserDepartmentAccessGuard,
+        private readonly ?DepartmentArchiveProvisionerInterface $archiveProvisioner = null,
     ) {}
 
     /**
@@ -31,6 +34,23 @@ class UpdateDepartmentAction
 
         $this->userDepartmentAccessGuard->assertCanAccessDepartment($actor, (int) $department->id);
 
-        return $this->departmentRepository->update($department, $dto->toArray());
+        $oldName = trim((string) $department->name);
+
+        $callback = function () use ($department, $dto, $oldName, $actor): Department {
+            $updated = $this->departmentRepository->update($department, $dto->toArray());
+            $newName = trim((string) $updated->name);
+
+            if ($this->archiveProvisioner !== null && $newName !== $oldName) {
+                $this->archiveProvisioner->syncDepartmentName($updated, $oldName, $actor);
+            }
+
+            return $updated;
+        };
+
+        if ($this->archiveProvisioner !== null && function_exists('app') && app()->bound('db')) {
+            return DB::transaction($callback);
+        }
+
+        return $callback();
     }
 }

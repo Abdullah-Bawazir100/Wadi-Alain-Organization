@@ -23,6 +23,16 @@ Route::prefix('archive')
             ->name('archive.folders.store')
             ->middleware('permission:'.SystemPermission::ARCHIVE_CREATE_FOLDERS->value);
 
+        Route::match(['put', 'patch'], 'folders/{folder}', [FolderController::class, 'update'])
+            ->whereNumber('folder')
+            ->name('archive.folders.update')
+            ->middleware('permission:'.SystemPermission::ARCHIVE_UPDATE_FOLDERS->value);
+
+        Route::match(['put', 'patch'], 'folders/{folder}/move', [FolderController::class, 'move'])
+            ->whereNumber('folder')
+            ->name('archive.folders.move')
+            ->middleware('permission:'.SystemPermission::ARCHIVE_UPDATE_FOLDERS->value);
+
         // Files (Create/Upload & View only)
         Route::get('files', [FileController::class, 'index'])
             ->name('archive.files.index')

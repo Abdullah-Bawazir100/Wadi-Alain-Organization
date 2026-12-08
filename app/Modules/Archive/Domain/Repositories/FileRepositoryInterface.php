@@ -5,6 +5,7 @@ namespace App\Modules\Archive\Domain\Repositories;
 use App\Models\File;
 use App\Modules\Archive\Application\DTOs\FileFilterDTO;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Support\Collection;
 
 interface FileRepositoryInterface
 {
@@ -26,6 +27,19 @@ interface FileRepositoryInterface
     public function findById(int $id): ?File;
 
     public function updateStatus(int $id, string $status): ?File;
+
+    /**
+     * @param  list<int>  $folderIds
+     */
+    public function hasInFlightUploadsInFolders(array $folderIds): bool;
+
+    /**
+     * @param  list<int>  $folderIds
+     * @return Collection<int, File>
+     */
+    public function getUploadedFilesInFolders(array $folderIds): Collection;
+
+    public function updateStorageKey(int $fileId, string $newStorageKey): void;
 
     public function paginate(FileFilterDTO $filter): LengthAwarePaginator;
 }

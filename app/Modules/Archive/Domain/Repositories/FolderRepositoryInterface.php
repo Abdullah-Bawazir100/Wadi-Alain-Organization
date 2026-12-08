@@ -27,7 +27,9 @@ interface FolderRepositoryInterface
 
     public function assignDepartment(Folder $folder, int $departmentId): Folder;
 
-    public function existsSiblingWithName(string $name, ?int $parentId): bool;
+    public function updateName(Folder $folder, string $newName): Folder;
+
+    public function existsSiblingWithName(string $name, ?int $parentId, ?int $excludeFolderId = null): bool;
 
     /**
      * Return ordered breadcrumbs from root folder down to the given folder (inclusive).
@@ -35,6 +37,25 @@ interface FolderRepositoryInterface
      * @return list<array{id: int, name: string}>
      */
     public function resolveAncestorChain(Folder $folder): array;
+
+    /**
+     * Collect the IDs of the given folder and all its nested descendant folders.
+     *
+     * @return list<int>
+     */
+    public function collectSubtreeFolderIds(int $folderId): array;
+
+    /**
+     * Move a folder under a new parent and propagate the new department_id (or null) across its entire subtree.
+     *
+     * @param  list<int>  $subtreeFolderIds
+     */
+    public function moveSubtree(
+        Folder $folder,
+        int $newParentId,
+        ?int $newDepartmentId,
+        array $subtreeFolderIds,
+    ): Folder;
 
     public function paginate(FolderFilterDTO $filter): LengthAwarePaginator;
 }
