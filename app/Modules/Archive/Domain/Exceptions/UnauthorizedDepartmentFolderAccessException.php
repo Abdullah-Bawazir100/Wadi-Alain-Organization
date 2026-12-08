@@ -16,6 +16,21 @@ class UnauthorizedDepartmentFolderAccessException extends DomainException
         return new self('ليس لديك صلاحية تعديل أو نقل مجلد لا ينتمي إلى قسمك.');
     }
 
+    public static function cannotAccessFolder(): self
+    {
+        return new self('ليس لديك صلاحية الوصول إلى هذا المجلد لأنه لا ينتمي إلى قسمك.');
+    }
+
+    public static function cannotAccessFile(): self
+    {
+        return new self('ليس لديك صلاحية الوصول إلى هذا الملف لأنه لا ينتمي إلى قسمك.');
+    }
+
+    public static function cannotCreateInDepartment(): self
+    {
+        return new self('لا يمكنك إنشاء مجلد تابع لقسم لا تنتمي إليه.');
+    }
+
     public static function cannotMoveToTargetDepartment(): self
     {
         return new self('لا يمكنك نقل المجلد إلا داخل قسمك أو إلى المجلد الرئيسي للأرشيف.');

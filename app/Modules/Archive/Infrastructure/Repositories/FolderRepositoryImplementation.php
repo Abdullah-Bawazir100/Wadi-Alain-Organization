@@ -253,6 +253,13 @@ class FolderRepositoryImplementation implements FolderRepositoryInterface
                 static fn (Builder $query) => $query->where('department_id', $filter->departmentId)
             )
             ->when(
+                $filter->accessibleDepartmentIds !== null,
+                static fn (Builder $query) => $query->where(
+                    static fn (Builder $scope) => $scope->whereNull('department_id')
+                        ->orWhereIn('department_id', $filter->accessibleDepartmentIds ?? [])
+                )
+            )
+            ->when(
                 $filter->search !== null,
                 static fn (Builder $query) => $query->where('name', 'like', '%'.$filter->search.'%')
             )

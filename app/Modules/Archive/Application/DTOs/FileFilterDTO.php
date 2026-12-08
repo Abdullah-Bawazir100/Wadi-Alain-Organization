@@ -11,7 +11,25 @@ final readonly class FileFilterDTO
         public ?string $extension = null,
         public ?string $search = null,
         public int $perPage = 15,
+        /** @var list<int>|null null = unrestricted (Super Admin), otherwise files in General Folders + these departments only */
+        public ?array $accessibleDepartmentIds = null,
     ) {}
+
+    /**
+     * @param  list<int>|null  $accessibleDepartmentIds
+     */
+    public function withAccessibleDepartmentIds(?array $accessibleDepartmentIds): self
+    {
+        return new self(
+            folderId: $this->folderId,
+            departmentId: $this->departmentId,
+            status: $this->status,
+            extension: $this->extension,
+            search: $this->search,
+            perPage: $this->perPage,
+            accessibleDepartmentIds: $accessibleDepartmentIds,
+        );
+    }
 
     /**
      * @param  array<string, mixed>  $data
