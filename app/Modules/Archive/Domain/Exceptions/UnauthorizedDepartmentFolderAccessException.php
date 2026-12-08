@@ -18,7 +18,7 @@ class UnauthorizedDepartmentFolderAccessException extends DomainException
 
     public static function cannotAccessFolder(): self
     {
-        return new self('ليس لديك صلاحية الوصول إلى هذا المجلد لأنه لا ينتمي إلى قسمك.');
+        return new self('ليس لديك صلاحية الوصول إلى هذا المجلد لأنه لا ينتمي إلى قسمك أو أن القسم الذي تعمل فيه غير نشط.');
     }
 
     public static function cannotAccessFile(): self
