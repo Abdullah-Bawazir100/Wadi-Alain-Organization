@@ -86,6 +86,16 @@ class FileRepositoryImplementation implements FileRepositoryInterface
                 )
             )
             ->when(
+                $filter->accessibleDepartmentIds !== null,
+                static fn (Builder $query) => $query->whereHas(
+                    'folder',
+                    static fn (Builder $folderQuery) => $folderQuery->where(
+                        static fn (Builder $scope) => $scope->whereNull('department_id')
+                            ->orWhereIn('department_id', $filter->accessibleDepartmentIds ?? [])
+                    )
+                )
+            )
+            ->when(
                 $filter->status !== null,
                 static fn (Builder $query) => $query->where('status', $filter->status)
             )

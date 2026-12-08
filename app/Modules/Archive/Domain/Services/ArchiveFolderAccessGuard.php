@@ -3,12 +3,22 @@
 namespace App\Modules\Archive\Domain\Services;
 
 use App\Models\Department;
+use App\Models\File;
 use App\Models\Folder;
 use App\Models\User;
 use App\Modules\Archive\Domain\Exceptions\ProtectedArchiveFolderException;
 use App\Modules\Archive\Domain\Exceptions\UnauthorizedDepartmentFolderAccessException;
 use App\Modules\Identity\Domain\Services\SuperAdminGuard;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 
+/**
+ * Department-scoped access rules for the Archive module.
+ *
+ * - Super Admin (or a system call without actor) can access everything.
+ * - Any other user can access General Folders (department_id = null) and folders that belong to
+ *   their ACTIVE department(s) only (departments.is_active = true AND departments_users.is_active = true).
+ *   A user whose department (or department membership) was deactivated therefore sees General Folders only.
+ */
 class ArchiveFolderAccessGuard
 {
     public function __construct(
@@ -18,6 +28,116 @@ class ArchiveFolderAccessGuard
     public function isSuperAdmin(?User $actor): bool
     {
         return $this->superAdminGuard->isSuperAdmin($actor);
+    }
+
+    /**
+     * Department IDs the actor may access, or null when the actor is unrestricted (Super Admin / system call).
+     *
+     * @return list<int>|null
+     */
+    public function accessibleDepartmentIds(?User $actor): ?array
+    {
+        if ($actor === null || $this->isSuperAdmin($actor)) {
+            return null;
+        }
+
+        return $this->activeDepartmentIds($actor);
+    }
+
+    /**
+     * @param  list<int>|null  $accessibleDepartmentIds
+     */
+    public function canAccessFolderWith(Folder $folder, ?array $accessibleDepartmentIds): bool
+    {
+        if ($accessibleDepartmentIds === null || $folder->department_id === null) {
+            return true;
+        }
+
+        return in_array((int) $folder->department_id, $accessibleDepartmentIds, true);
+    }
+
+    public function canAccessFolder(?User $actor, Folder $folder): bool
+    {
+        return $this->canAccessFolderWith($folder, $this->accessibleDepartmentIds($actor));
+    }
+
+    /**
+     * @throws UnauthorizedDepartmentFolderAccessException
+     */
+    public function assertCanAccessFolder(?User $actor, Folder $folder): void
+    {
+        if (! $this->canAccessFolder($actor, $folder)) {
+            throw UnauthorizedDepartmentFolderAccessException::cannotAccessFolder();
+        }
+    }
+
+    /**
+     * @throws UnauthorizedDepartmentFolderAccessException
+     */
+    public function assertCanAccessFile(?User $actor, File $file): void
+    {
+        $ids = $this->accessibleDepartmentIds($actor);
+
+        if ($ids === null) {
+            return;
+        }
+
+        $folder = $file->relationLoaded('folder') ? $file->folder : $file->folder()->first();
+
+        if ($folder === null || ! $this->canAccessFolderWith($folder, $ids)) {
+            throw UnauthorizedDepartmentFolderAccessException::cannotAccessFile();
+        }
+    }
+
+    /**
+     * Non-Super-Admin users can create folders only inside accessible parents (General Folders / own departments),
+     * and the resulting folder must be general or belong to one of their active departments.
+     *
+     * @throws UnauthorizedDepartmentFolderAccessException
+     */
+    public function assertCanCreateFolder(?User $actor, Folder $parent, ?int $resultingDepartmentId): void
+    {
+        $ids = $this->accessibleDepartmentIds($actor);
+
+        if ($ids === null) {
+            return;
+        }
+
+        if (! $this->canAccessFolderWith($parent, $ids)) {
+            throw UnauthorizedDepartmentFolderAccessException::cannotAccessFolder();
+        }
+
+        if ($resultingDepartmentId !== null && ! in_array($resultingDepartmentId, $ids, true)) {
+            throw UnauthorizedDepartmentFolderAccessException::cannotCreateInDepartment();
+        }
+    }
+
+    /**
+     * Recursively removes nested subfolders the actor cannot access from the loaded childrenRecursive tree.
+     *
+     * @param  list<int>|null  $accessibleDepartmentIds
+     */
+    public function pruneInaccessibleChildren(Folder $folder, ?array $accessibleDepartmentIds): Folder
+    {
+        if ($accessibleDepartmentIds === null || ! $folder->relationLoaded('childrenRecursive')) {
+            return $folder;
+        }
+
+        /** @var EloquentCollection<int, Folder> $children */
+        $children = $folder->getRelation('childrenRecursive');
+
+        $visible = $children
+            ->filter(fn (Folder $child): bool => $this->canAccessFolderWith($child, $accessibleDepartmentIds))
+            ->each(fn (Folder $child): Folder => $this->pruneInaccessibleChildren($child, $accessibleDepartmentIds))
+            ->values();
+
+        $folder->setRelation('childrenRecursive', $visible);
+
+        if (array_key_exists('children_count', $folder->getAttributes())) {
+            $folder->setAttribute('children_count', $visible->count());
+        }
+
+        return $folder;
     }
 
     /**

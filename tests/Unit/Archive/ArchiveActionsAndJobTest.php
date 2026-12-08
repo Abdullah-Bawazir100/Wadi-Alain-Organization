@@ -34,10 +34,62 @@ class ArchiveActionsAndJobTest extends TestCase
 {
     use MockeryPHPUnitIntegration;
 
+    /**
+     * @param  list<int>  $activeDepartmentIds
+     */
+    private function departmentMember(int $id, array $activeDepartmentIds): User
+    {
+        $user = new User;
+        $user->exists = true;
+        $user->forceFill(['id' => $id, 'name' => 'سالم']);
+        $user->setRelation('roles', collect());
+        $user->setRelation('departments', collect(array_map(static function (int $deptId): Department {
+            $department = new Department;
+            $department->forceFill(['id' => $deptId, 'name' => "قسم {$deptId}", 'is_active' => true]);
+
+            return $department;
+        }, $activeDepartmentIds)));
+
+        return $user;
+    }
+
+    public function test_create_folder_rejects_parent_or_department_outside_actor_active_departments(): void
+    {
+        $root = new Folder;
+        $root->forceFill(['id' => 1, 'name' => 'wadi-alain-archive', 'parent_id' => null, 'department_id' => null]);
+
+        $otherDeptFolder = new Folder;
+        $otherDeptFolder->forceFill(['id' => 20, 'name' => 'قسم المالية', 'parent_id' => 1, 'department_id' => 9]);
+
+        $folderRepo = Mockery::mock(FolderRepositoryInterface::class);
+        $cloudStorage = Mockery::mock(ArchiveCloudStorageInterface::class);
+        $logger = Mockery::mock(ActivityLoggerInterface::class);
+        $cache = Mockery::mock(ResponseCacheInvalidatorInterface::class);
+
+        $cloudStorage->shouldReceive('rootFolder')->twice()->andReturn('wadi-alain-archive');
+        $folderRepo->shouldReceive('findRootFolder')->twice()->andReturn($root);
+        $folderRepo->shouldReceive('findById')->once()->with(20)->andReturn($otherDeptFolder);
+        $folderRepo->shouldNotReceive('create');
+
+        $action = new CreateFolderAction($folderRepo, $cloudStorage, $logger, $cache);
+        $actor = $this->departmentMember(3, [4]);
+
+        // 1. Parent belongs to another department
+        try {
+            $action->execute(new CreateFolderDTO(name: 'تجربة', departmentId: null, parentId: 20), $actor);
+            $this->fail('Expected 403 when creating inside another department folder');
+        } catch (UnauthorizedDepartmentFolderAccessException $e) {
+            $this->assertSame(403, $e->getCode());
+        }
+
+        // 2. Top-level folder explicitly assigned to another department
+        $this->expectException(UnauthorizedDepartmentFolderAccessException::class);
+        $action->execute(new CreateFolderDTO(name: 'تجربة', departmentId: 9, parentId: null), $actor);
+    }
+
     public function test_create_top_level_folder_attaches_parent_id_to_root_archive_folder(): void
     {
-        $actor = new User;
-        $actor->forceFill(['id' => 3, 'name' => 'سالم']);
+        $actor = $this->departmentMember(3, [5]);
 
         $root = new Folder;
         $root->forceFill(['id' => 1, 'name' => 'wadi-alain-archive', 'department_id' => null, 'parent_id' => null]);
@@ -84,8 +136,7 @@ class ArchiveActionsAndJobTest extends TestCase
 
     public function test_create_subfolder_inherits_parent_department_and_creates_s3_directory(): void
     {
-        $actor = new User;
-        $actor->forceFill(['id' => 3, 'name' => 'سالم']);
+        $actor = $this->departmentMember(3, [4]);
 
         $root = new Folder;
         $root->forceFill(['id' => 1, 'name' => 'wadi-alain-archive', 'department_id' => null, 'parent_id' => null]);

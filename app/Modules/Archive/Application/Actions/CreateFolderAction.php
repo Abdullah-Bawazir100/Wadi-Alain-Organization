@@ -9,7 +9,9 @@ use App\Modules\Archive\Domain\Contracts\ArchiveCloudStorageInterface;
 use App\Modules\Archive\Domain\Exceptions\ArchiveStorageException;
 use App\Modules\Archive\Domain\Exceptions\DuplicateFolderNameException;
 use App\Modules\Archive\Domain\Exceptions\FolderNotFoundException;
+use App\Modules\Archive\Domain\Exceptions\UnauthorizedDepartmentFolderAccessException;
 use App\Modules\Archive\Domain\Repositories\FolderRepositoryInterface;
+use App\Modules\Archive\Domain\Services\ArchiveFolderAccessGuard;
 use App\Shared\ActivityLog\Contracts\ActivityLoggerInterface;
 use App\Shared\ActivityLog\DTOs\RecordActivityDTO;
 use App\Shared\ActivityLog\Enums\ActivityEvent;
@@ -22,10 +24,12 @@ class CreateFolderAction
         private readonly ArchiveCloudStorageInterface $cloudStorage,
         private readonly ActivityLoggerInterface $activityLogger,
         private readonly ResponseCacheInvalidatorInterface $cacheInvalidator,
+        private readonly ArchiveFolderAccessGuard $accessGuard = new ArchiveFolderAccessGuard,
     ) {}
 
     /**
      * @throws FolderNotFoundException
+     * @throws UnauthorizedDepartmentFolderAccessException
      * @throws DuplicateFolderNameException
      * @throws ArchiveStorageException
      */
@@ -55,6 +59,8 @@ class CreateFolderAction
         if ($departmentId === null && $parent->department_id !== null) {
             $departmentId = (int) $parent->department_id;
         }
+
+        $this->accessGuard->assertCanCreateFolder($actor, $parent, $departmentId);
 
         if ($this->folderRepository->existsSiblingWithName($dto->name, $parentId)) {
             throw new DuplicateFolderNameException($dto->name);

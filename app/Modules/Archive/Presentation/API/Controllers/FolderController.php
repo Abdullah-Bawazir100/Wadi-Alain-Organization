@@ -20,6 +20,7 @@ use App\Modules\Archive\Presentation\API\Requests\UpdateFolderRequest;
 use App\Modules\Archive\Presentation\API\Resources\FolderResource;
 use App\Shared\Traits\ApiResponseTrait;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 
 class FolderController extends Controller
 {
@@ -36,7 +37,9 @@ class FolderController extends Controller
     public function index(ListFoldersRequest $request): JsonResponse
     {
         $filter = FolderFilterDTO::fromArray($request->validated());
-        $result = $this->listFoldersAction->execute($filter);
+        /** @var User|null $actor */
+        $actor = $request->user();
+        $result = $this->listFoldersAction->execute($filter, $actor);
 
         return $this->paginated(
             paginator: $result['paginator'],
@@ -66,9 +69,11 @@ class FolderController extends Controller
         );
     }
 
-    public function show(int $folder): JsonResponse
+    public function show(int $folder, Request $request): JsonResponse
     {
-        $result = $this->getFolderDetailsAction->execute($folder);
+        /** @var User|null $actor */
+        $actor = $request->user();
+        $result = $this->getFolderDetailsAction->execute($folder, $actor);
 
         return $this->success(
             data: new FolderResource($result->folder),

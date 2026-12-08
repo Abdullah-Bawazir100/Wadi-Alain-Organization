@@ -738,6 +738,148 @@ class ArchiveApiTest extends TestCase
             ->assertJsonPath('data.name', 'لائحة عامة للمؤسسة');
     }
 
+    public function test_view_create_and_upload_are_scoped_to_own_active_department_and_general_folders(): void
+    {
+        Storage::fake('s3');
+        Storage::fake('local');
+        config(['filesystems.archive_root_folder' => 'wadi-alain-archive']);
+
+        $superAdmin = $this->actingAsSuperAdmin();
+        $this->seed(ArchiveRootFolderSeeder::class);
+
+        $rootFolder = Folder::query()->whereNull('parent_id')->where('name', 'wadi-alain-archive')->firstOrFail();
+
+        $hrDeptId = (int) $this->postJson('/api/v1/departments', ['name' => 'قسم الموارد البشرية'])->assertCreated()->json('data.id');
+        $financeDeptId = (int) $this->postJson('/api/v1/departments', ['name' => 'قسم المالية'])->assertCreated()->json('data.id');
+
+        $hrMain = Folder::query()->where('department_id', $hrDeptId)->where('parent_id', $rootFolder->id)->firstOrFail();
+        $financeMain = Folder::query()->where('department_id', $financeDeptId)->where('parent_id', $rootFolder->id)->firstOrFail();
+
+        $generalId = (int) $this->postJson('/api/v1/archive/folders', ['name' => 'الأرشيف العام'])->assertCreated()->json('data.id');
+        $hrSubId = (int) $this->postJson('/api/v1/archive/folders', ['name' => 'ملفات التوظيف', 'parent_id' => $hrMain->id])->assertCreated()->json('data.id');
+        $financeSubId = (int) $this->postJson('/api/v1/archive/folders', ['name' => 'سندات الصرف', 'parent_id' => $financeMain->id])->assertCreated()->json('data.id');
+
+        $upload = fn (int $folderId, string $name): int => (int) $this->post('/api/v1/archive/files', [
+            'folder_id' => $folderId,
+            'files' => UploadedFile::fake()->create($name, 50, 'application/pdf'),
+        ], ['Accept' => 'application/json'])->assertCreated()->json('data.files.0.id');
+
+        $generalFileId = $upload($generalId, 'general.pdf');
+        $hrFileId = $upload($hrSubId, 'hr.pdf');
+        $financeFileId = $upload($financeSubId, 'finance.pdf');
+
+        // HR employee with view / create / upload permissions (NOT super admin), also member of Legal department
+        $legalDeptId = (int) $this->postJson('/api/v1/departments', ['name' => 'قسم الشؤون القانونية'])->assertCreated()->json('data.id');
+
+        $employee = User::withoutEvents(fn () => User::factory()->create(['is_active' => true, 'must_change_password' => false]));
+        $employee->departments()->attach([
+            $hrDeptId => ['is_active' => true],
+            $legalDeptId => ['is_active' => true],
+        ]);
+        $employee->givePermissionTo([
+            SystemPermission::ARCHIVE_VIEW->value,
+            SystemPermission::ARCHIVE_CREATE_FOLDERS->value,
+            SystemPermission::ARCHIVE_UPLOAD_FILES->value,
+        ]);
+
+        Sanctum::actingAs($employee, ['*']);
+
+        // ---- A. Active HR member: sees own department + general folders only ----
+        $listedIds = collect($this->getJson('/api/v1/archive/folders')->assertOk()->json('data'))->pluck('id')->all();
+        $this->assertContains($generalId, $listedIds);
+        $this->assertContains($hrMain->id, $listedIds);
+        $this->assertNotContains($financeMain->id, $listedIds);
+
+        $searchIds = collect($this->getJson('/api/v1/archive/folders?search=سندات')->assertOk()->json('data'))->pluck('id')->all();
+        $this->assertNotContains($financeSubId, $searchIds);
+
+        $rootChildren = collect($this->getJson("/api/v1/archive/folders/{$rootFolder->id}")->assertOk()->json('data.children'))->pluck('id')->all();
+        $this->assertNotContains($financeMain->id, $rootChildren);
+        $this->assertContains($hrMain->id, $rootChildren);
+
+        $this->getJson("/api/v1/archive/folders/{$hrMain->id}")->assertOk();
+        $this->getJson("/api/v1/archive/folders/{$financeMain->id}")
+            ->assertForbidden()
+            ->assertJsonPath('errors.code', 'ARCHIVE_DEPARTMENT_FORBIDDEN');
+        $this->getJson("/api/v1/archive/folders?parent_id={$financeMain->id}")->assertForbidden();
+
+        // Files listing / details
+        $fileIds = collect($this->getJson('/api/v1/archive/files')->assertOk()->json('data'))->pluck('id')->all();
+        $this->assertEqualsCanonicalizing([$generalFileId, $hrFileId], $fileIds);
+        $this->getJson("/api/v1/archive/files/{$hrFileId}")->assertOk();
+        $this->getJson("/api/v1/archive/files/{$financeFileId}")->assertForbidden();
+        $this->getJson("/api/v1/archive/files?folder_id={$financeSubId}")->assertForbidden();
+
+        // Create folders
+        $this->postJson('/api/v1/archive/folders', ['name' => 'محاولة', 'parent_id' => $financeMain->id])
+            ->assertForbidden()
+            ->assertJsonPath('errors.code', 'ARCHIVE_DEPARTMENT_FORBIDDEN');
+        $this->postJson('/api/v1/archive/folders', ['name' => 'محاولة', 'department_id' => $financeDeptId])->assertForbidden();
+        $this->postJson('/api/v1/archive/folders', ['name' => 'مقابلات 2026', 'parent_id' => $hrMain->id])
+            ->assertCreated()
+            ->assertJsonPath('data.department_id', $hrDeptId);
+        $this->postJson('/api/v1/archive/folders', ['name' => 'نماذج عامة'])
+            ->assertCreated()
+            ->assertJsonPath('data.department_id', null);
+
+        // Upload files
+        $this->post('/api/v1/archive/files', [
+            'folder_id' => $financeSubId,
+            'files' => UploadedFile::fake()->create('x.pdf', 10, 'application/pdf'),
+        ], ['Accept' => 'application/json'])->assertForbidden();
+        $upload($hrSubId, 'hr-2.pdf');
+
+        // ---- B. Membership in HR deactivated (still active in Legal) -> loses HR folders ----
+        $employee->departments()->updateExistingPivot($hrDeptId, ['is_active' => false]);
+        $this->assertNoAccessToBlockedDepartment([$hrDeptId, $financeDeptId], $hrMain, $hrSubId, $hrFileId, $generalId, $upload);
+
+        // ---- C. Membership active again but HR department itself deactivated -> loses HR folders ----
+        $employee->departments()->updateExistingPivot($hrDeptId, ['is_active' => true]);
+        Department::query()->whereKey($hrDeptId)->update(['is_active' => false]);
+        $this->assertNoAccessToBlockedDepartment([$hrDeptId, $financeDeptId], $hrMain, $hrSubId, $hrFileId, $generalId, $upload);
+
+        // ---- D. User without any department -> General Folders only ----
+        $employee->departments()->detach();
+        $this->assertNoAccessToBlockedDepartment([$hrDeptId, $financeDeptId, $legalDeptId], $hrMain, $hrSubId, $hrFileId, $generalId, $upload);
+
+        // ---- E. All departments deactivated -> existing rule blocks the whole system ----
+        $employee->departments()->attach($legalDeptId, ['is_active' => false]);
+        $this->getJson('/api/v1/archive/folders')->assertForbidden();
+
+        // Super Admin still sees everything
+        Sanctum::actingAs($superAdmin, ['*']);
+        $this->getJson("/api/v1/archive/folders/{$financeMain->id}")->assertOk();
+        $this->getJson("/api/v1/archive/files/{$hrFileId}")->assertOk();
+    }
+
+    /**
+     * @param  list<int>  $blockedDepartmentIds
+     */
+    private function assertNoAccessToBlockedDepartment(array $blockedDepartmentIds, Folder $hrMain, int $hrSubId, int $hrFileId, int $generalId, \Closure $upload): void
+    {
+        $listed = collect($this->getJson('/api/v1/archive/folders?all_levels=1&per_page=100')->assertOk()->json('data'));
+        $this->assertTrue($listed->every(static fn (array $folder): bool => ! in_array($folder['department_id'], $blockedDepartmentIds, true)));
+        $this->assertContains($generalId, $listed->pluck('id')->all());
+
+        $this->getJson("/api/v1/archive/folders/{$hrMain->id}")->assertForbidden();
+        $this->getJson("/api/v1/archive/files/{$hrFileId}")->assertForbidden();
+
+        $files = collect($this->getJson('/api/v1/archive/files')->assertOk()->json('data'));
+        $this->assertNotContains($hrFileId, $files->pluck('id')->all());
+
+        $this->postJson('/api/v1/archive/folders', ['name' => 'محاولة بعد الإيقاف', 'parent_id' => $hrMain->id])->assertForbidden();
+        $this->post('/api/v1/archive/files', [
+            'folder_id' => $hrSubId,
+            'files' => UploadedFile::fake()->create('blocked.pdf', 10, 'application/pdf'),
+        ], ['Accept' => 'application/json'])->assertForbidden();
+
+        // Still fully works on general folders
+        $this->postJson('/api/v1/archive/folders', ['name' => 'عام '.uniqid(), 'parent_id' => $generalId])
+            ->assertCreated()
+            ->assertJsonPath('data.department_id', null);
+        $upload($generalId, 'general-'.uniqid().'.pdf');
+    }
+
     public function test_updating_department_name_automatically_renames_its_archive_folder_and_relocates_s3_files(): void
     {
         Storage::fake('s3');

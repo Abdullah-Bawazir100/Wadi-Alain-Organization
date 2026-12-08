@@ -14,6 +14,7 @@ use App\Modules\Archive\Presentation\API\Requests\UploadFilesRequest;
 use App\Modules\Archive\Presentation\API\Resources\FileResource;
 use App\Shared\Traits\ApiResponseTrait;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 
 class FileController extends Controller
 {
@@ -28,7 +29,9 @@ class FileController extends Controller
     public function index(ListFilesRequest $request): JsonResponse
     {
         $filter = FileFilterDTO::fromArray($request->validated());
-        $paginator = $this->listFilesAction->execute($filter);
+        /** @var User|null $actor */
+        $actor = $request->user();
+        $paginator = $this->listFilesAction->execute($filter, $actor);
 
         return $this->paginated(
             paginator: $paginator,
@@ -61,9 +64,11 @@ class FileController extends Controller
         );
     }
 
-    public function show(int $file): JsonResponse
+    public function show(int $file, Request $request): JsonResponse
     {
-        $fileRecord = $this->getFileDetailsAction->execute($file);
+        /** @var User|null $actor */
+        $actor = $request->user();
+        $fileRecord = $this->getFileDetailsAction->execute($file, $actor);
 
         return $this->success(
             data: new FileResource($fileRecord),

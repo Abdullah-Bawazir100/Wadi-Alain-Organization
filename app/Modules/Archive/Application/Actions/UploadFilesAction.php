@@ -9,8 +9,10 @@ use App\Modules\Archive\Application\Jobs\UploadArchiveFileToS3Job;
 use App\Modules\Archive\Domain\Contracts\ArchiveCloudStorageInterface;
 use App\Modules\Archive\Domain\Exceptions\ArchiveStorageException;
 use App\Modules\Archive\Domain\Exceptions\FolderNotFoundException;
+use App\Modules\Archive\Domain\Exceptions\UnauthorizedDepartmentFolderAccessException;
 use App\Modules\Archive\Domain\Repositories\FileRepositoryInterface;
 use App\Modules\Archive\Domain\Repositories\FolderRepositoryInterface;
+use App\Modules\Archive\Domain\Services\ArchiveFolderAccessGuard;
 use App\Shared\Cache\Contracts\ResponseCacheInvalidatorInterface;
 use Illuminate\Support\Collection;
 
@@ -21,12 +23,14 @@ class UploadFilesAction
         private readonly FileRepositoryInterface $fileRepository,
         private readonly ArchiveCloudStorageInterface $cloudStorage,
         private readonly ResponseCacheInvalidatorInterface $cacheInvalidator,
+        private readonly ArchiveFolderAccessGuard $accessGuard = new ArchiveFolderAccessGuard,
     ) {}
 
     /**
      * @return Collection<int, File>
      *
      * @throws FolderNotFoundException
+     * @throws UnauthorizedDepartmentFolderAccessException
      * @throws ArchiveStorageException
      */
     public function execute(UploadArchiveFilesDTO $dto, ?User $actor = null): Collection
@@ -36,6 +40,8 @@ class UploadFilesAction
         if ($folder === null) {
             throw new FolderNotFoundException;
         }
+
+        $this->accessGuard->assertCanAccessFolder($actor, $folder);
 
         $breadcrumbs = $this->folderRepository->resolveAncestorChain($folder);
         $ancestorNames = array_column($breadcrumbs, 'name');
