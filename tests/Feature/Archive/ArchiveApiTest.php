@@ -5,13 +5,16 @@ namespace Tests\Feature\Archive;
 use App\Models\Department;
 use App\Models\File;
 use App\Models\Folder;
+use App\Models\User;
 use App\Modules\Archive\Application\Jobs\UploadArchiveFileToS3Job;
+use App\Modules\Identity\Domain\Enums\SystemPermission;
 use Database\Seeders\AdminUserSeeder;
 use Database\Seeders\ArchiveRootFolderSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
+use Laravel\Sanctum\Sanctum;
 use Spatie\Activitylog\Models\Activity;
 use Tests\TestCase;
 
@@ -355,5 +358,442 @@ class ArchiveApiTest extends TestCase
 
         $this->assertSame(File::STATUS_FAILED, $failedCandidate->fresh()->status);
         Storage::disk('local')->assertMissing('archive-staging/fail-test.pdf');
+    }
+
+    public function test_move_folder_protects_root_and_department_folders_resets_department_id_and_relocates_s3_files(): void
+    {
+        Storage::fake('s3');
+        Storage::fake('local');
+        config(['filesystems.archive_root_folder' => 'wadi-alain-archive']);
+
+        $this->actingAsSuperAdmin();
+        $this->seed(ArchiveRootFolderSeeder::class);
+
+        $rootFolder = Folder::query()->whereNull('parent_id')->where('name', 'wadi-alain-archive')->firstOrFail();
+
+        // Create two departments (each gets a protected main department folder under root)
+        $hrDeptId = (int) $this->postJson('/api/v1/departments', ['name' => 'قسم الموارد البشرية'])
+            ->assertCreated()
+            ->json('data.id');
+        $financeDeptId = (int) $this->postJson('/api/v1/departments', ['name' => 'قسم المالية'])
+            ->assertCreated()
+            ->json('data.id');
+
+        $hrFolder = Folder::query()->where('department_id', $hrDeptId)->where('parent_id', $rootFolder->id)->firstOrFail();
+        $financeFolder = Folder::query()->where('department_id', $financeDeptId)->where('parent_id', $rootFolder->id)->firstOrFail();
+
+        // 1. Root folder CANNOT be moved
+        $this->patchJson("/api/v1/archive/folders/{$rootFolder->id}/move", [
+            'target_parent_id' => $financeFolder->id,
+        ])->assertStatus(409)
+            ->assertJsonPath('errors.code', 'PROTECTED_ARCHIVE_FOLDER');
+
+        // 2. Department main folder CANNOT be moved
+        $this->patchJson("/api/v1/archive/folders/{$hrFolder->id}/move", [
+            'target_parent_id' => $rootFolder->id,
+        ])->assertStatus(409)
+            ->assertJsonPath('errors.code', 'PROTECTED_ARCHIVE_FOLDER');
+
+        // 3. Create a folder by mistake inside HR department folder + a nested subfolder + upload a file
+        $mistakenFolderId = (int) $this->postJson('/api/v1/archive/folders', [
+            'name' => 'لوائح المؤسسة العامة',
+            'parent_id' => $hrFolder->id,
+        ])->assertCreated()
+            ->assertJsonPath('data.department_id', $hrDeptId)
+            ->json('data.id');
+
+        $nestedSubId = (int) $this->postJson('/api/v1/archive/folders', [
+            'name' => 'إصدار 2026',
+            'parent_id' => $mistakenFolderId,
+        ])->assertCreated()
+            ->assertJsonPath('data.department_id', $hrDeptId)
+            ->json('data.id');
+
+        $uploadRes = $this->post('/api/v1/archive/files', [
+            'folder_id' => $nestedSubId,
+            'files' => UploadedFile::fake()->create('general-policy.pdf', 180, 'application/pdf'),
+        ], ['Accept' => 'application/json'])->assertCreated();
+
+        $fileId = (int) $uploadRes->json('data.files.0.id');
+        $oldStorageKey = (string) $uploadRes->json('data.files.0.storage_key');
+        $this->assertStringStartsWith('wadi-alain-archive/قسم-الموارد-البشرية/لوائح-المؤسسة-العامة/إصدار-2026/', $oldStorageKey);
+        Storage::disk('s3')->assertExists($oldStorageKey);
+
+        // 4. Cannot move folder into itself or into its child subfolder (422)
+        $this->patchJson("/api/v1/archive/folders/{$mistakenFolderId}/move", [
+            'target_parent_id' => $nestedSubId,
+        ])->assertUnprocessable()
+            ->assertJsonPath('errors.code', 'INVALID_FOLDER_MOVE_TARGET');
+
+        // 5. Move mistaken folder out of HR department to Root Folder (target_parent_id: null) -> department_id becomes NULL recursively!
+        $moveToRootRes = $this->patchJson("/api/v1/archive/folders/{$mistakenFolderId}/move", [
+            'target_parent_id' => null,
+        ]);
+
+        $moveToRootRes->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.id', $mistakenFolderId)
+            ->assertJsonPath('data.parent_id', $rootFolder->id)
+            ->assertJsonPath('data.department_id', null)
+            ->assertJsonPath('data.s3_path', 'wadi-alain-archive/لوائح-المؤسسة-العامة')
+            ->assertJsonPath('data.children.0.id', $nestedSubId)
+            ->assertJsonPath('data.children.0.department_id', null);
+
+        $this->assertNull(Folder::findOrFail($mistakenFolderId)->department_id);
+        $this->assertNull(Folder::findOrFail($nestedSubId)->department_id);
+
+        // File on S3 was relocated to new general path and old path was cleaned up!
+        $updatedFile = File::findOrFail($fileId);
+        $this->assertStringStartsWith('wadi-alain-archive/لوائح-المؤسسة-العامة/إصدار-2026/', $updatedFile->storage_key);
+        Storage::disk('s3')->assertExists($updatedFile->storage_key);
+        Storage::disk('s3')->assertMissing($oldStorageKey);
+
+        // 6. Move into another General Folder -> department_id remains null
+        $generalContainerId = (int) $this->postJson('/api/v1/archive/folders', [
+            'name' => 'الأرشيف العام للمؤسسة',
+        ])->assertCreated()->json('data.id');
+
+        $this->patchJson("/api/v1/archive/folders/{$mistakenFolderId}/move", [
+            'target_parent_id' => $generalContainerId,
+        ])->assertOk()
+            ->assertJsonPath('data.parent_id', $generalContainerId)
+            ->assertJsonPath('data.department_id', null)
+            ->assertJsonPath('data.s3_path', 'wadi-alain-archive/الأرشيف-العام-للمؤسسة/لوائح-المؤسسة-العامة');
+
+        // 7. Move into Finance Department folder -> department_id updates to financeDeptId across entire subtree & S3 relocates!
+        $this->patchJson("/api/v1/archive/folders/{$mistakenFolderId}/move", [
+            'target_parent_id' => $financeFolder->id,
+        ])->assertOk()
+            ->assertJsonPath('data.parent_id', $financeFolder->id)
+            ->assertJsonPath('data.department_id', $financeDeptId)
+            ->assertJsonPath('data.children.0.department_id', $financeDeptId)
+            ->assertJsonPath('data.s3_path', 'wadi-alain-archive/قسم-المالية/لوائح-المؤسسة-العامة');
+
+        $this->assertSame($financeDeptId, Folder::findOrFail($nestedSubId)->department_id);
+        $finalFile = File::findOrFail($fileId);
+        $this->assertStringStartsWith('wadi-alain-archive/قسم-المالية/لوائح-المؤسسة-العامة/إصدار-2026/', $finalFile->storage_key);
+        Storage::disk('s3')->assertExists($finalFile->storage_key);
+
+        // Activity log recorded for folder move
+        $this->assertTrue(
+            Activity::query()
+                ->where('log_name', 'archive')
+                ->where('event', 'updated')
+                ->where('subject_id', $mistakenFolderId)
+                ->exists()
+        );
+    }
+
+    public function test_super_admin_can_update_any_folder_including_department_and_root_folders_and_relocates_s3_files(): void
+    {
+        Storage::fake('s3');
+        Storage::fake('local');
+        config(['filesystems.archive_root_folder' => 'wadi-alain-archive']);
+
+        $this->actingAsSuperAdmin();
+        $this->seed(ArchiveRootFolderSeeder::class);
+
+        $rootFolder = Folder::query()->whereNull('parent_id')->where('name', 'wadi-alain-archive')->firstOrFail();
+
+        $deptId = (int) $this->postJson('/api/v1/departments', ['name' => 'قسم التقنية'])
+            ->assertCreated()
+            ->json('data.id');
+        $deptFolder = Folder::query()->where('department_id', $deptId)->where('parent_id', $rootFolder->id)->firstOrFail();
+
+        // 1. Create two subfolders inside department folder + upload a file in the first one
+        $subOneId = (int) $this->postJson('/api/v1/archive/folders', [
+            'name' => 'مشاريع قديمة',
+            'parent_id' => $deptFolder->id,
+        ])->assertCreated()->json('data.id');
+
+        $this->postJson('/api/v1/archive/folders', [
+            'name' => 'وثائق الأنظمة',
+            'parent_id' => $deptFolder->id,
+        ])->assertCreated();
+
+        $uploadRes = $this->post('/api/v1/archive/files', [
+            'folder_id' => $subOneId,
+            'files' => UploadedFile::fake()->create('architecture.pdf', 140, 'application/pdf'),
+        ], ['Accept' => 'application/json'])->assertCreated();
+
+        $fileId = (int) $uploadRes->json('data.files.0.id');
+        $oldKey = (string) $uploadRes->json('data.files.0.storage_key');
+        Storage::disk('s3')->assertExists($oldKey);
+
+        // 2. Rejects renaming to an existing sibling's name
+        $this->patchJson("/api/v1/archive/folders/{$subOneId}", [
+            'name' => 'وثائق الأنظمة',
+        ])->assertStatus(409)
+            ->assertJsonPath('errors.code', 'DUPLICATE_FOLDER_NAME');
+
+        // 3. Rename subfolder -> updates DB name, relocates S3 folder & file, deletes old S3 folder, logs activity
+        $renameRes = $this->patchJson("/api/v1/archive/folders/{$subOneId}", [
+            'name' => 'مشاريع الأنظمة 2026',
+        ]);
+
+        $renameRes->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('message', 'تم تحديث المجلد بنجاح.')
+            ->assertJsonPath('data.id', $subOneId)
+            ->assertJsonPath('data.name', 'مشاريع الأنظمة 2026')
+            ->assertJsonPath('data.s3_path', 'wadi-alain-archive/قسم-التقنية/مشاريع-الأنظمة-2026');
+
+        $updatedFile = File::findOrFail($fileId);
+        $this->assertStringStartsWith('wadi-alain-archive/قسم-التقنية/مشاريع-الأنظمة-2026/', $updatedFile->storage_key);
+        Storage::disk('s3')->assertExists($updatedFile->storage_key);
+        Storage::disk('s3')->assertMissing($oldKey);
+
+        // 4. General folder can also be renamed freely by Super Admin
+        $generalId = (int) $this->postJson('/api/v1/archive/folders', [
+            'name' => 'تعميمات',
+        ])->assertCreated()->json('data.id');
+
+        $this->putJson("/api/v1/archive/folders/{$generalId}", [
+            'name' => 'التعميمات الإدارية',
+        ])->assertOk()
+            ->assertJsonPath('data.name', 'التعميمات الإدارية')
+            ->assertJsonPath('data.s3_path', 'wadi-alain-archive/التعميمات-الإدارية');
+
+        // 5. Super Admin CAN rename Department Main Folder directly
+        $prevDeptFileKey = $updatedFile->storage_key;
+        $this->putJson("/api/v1/archive/folders/{$deptFolder->id}", [
+            'name' => 'مجلد التقنية والابتكار',
+        ])->assertOk()
+            ->assertJsonPath('data.name', 'مجلد التقنية والابتكار')
+            ->assertJsonPath('data.s3_path', 'wadi-alain-archive/مجلد-التقنية-والابتكار');
+
+        $afterDeptRenameFile = File::findOrFail($fileId);
+        $this->assertStringStartsWith('wadi-alain-archive/مجلد-التقنية-والابتكار/مشاريع-الأنظمة-2026/', $afterDeptRenameFile->storage_key);
+        Storage::disk('s3')->assertExists($afterDeptRenameFile->storage_key);
+        Storage::disk('s3')->assertMissing($prevDeptFileKey);
+
+        // 6. Super Admin CAN rename the Root Folder itself -> updates S3 root prefix across entire archive!
+        $prevRootFileKey = $afterDeptRenameFile->storage_key;
+        $this->patchJson("/api/v1/archive/folders/{$rootFolder->id}", [
+            'name' => 'wadi-alain-main-archive',
+        ])->assertOk()
+            ->assertJsonPath('data.id', $rootFolder->id)
+            ->assertJsonPath('data.name', 'wadi-alain-main-archive')
+            ->assertJsonPath('data.s3_path', 'wadi-alain-main-archive');
+
+        $afterRootRenameFile = File::findOrFail($fileId);
+        $this->assertStringStartsWith(
+            'wadi-alain-main-archive/مجلد-التقنية-والابتكار/مشاريع-الأنظمة-2026/',
+            $afterRootRenameFile->storage_key
+        );
+        Storage::disk('s3')->assertExists($afterRootRenameFile->storage_key);
+        Storage::disk('s3')->assertMissing($prevRootFileKey);
+
+        // Listing folders now reflects the new Root Folder name dynamically
+        $this->getJson('/api/v1/archive/folders')
+            ->assertOk()
+            ->assertJsonPath('meta.root_folder.name', 'wadi-alain-main-archive');
+
+        $this->assertDatabaseHas('activity_log', [
+            'log_name' => 'archive',
+            'event' => 'updated',
+            'subject_id' => $subOneId,
+            'description' => 'تم تحديث اسم مجلد الأرشيف من (مشاريع قديمة) إلى (مشاريع الأنظمة 2026).',
+        ]);
+    }
+
+    public function test_non_super_admin_with_permission_can_only_update_and_move_own_department_folders_and_move_to_root(): void
+    {
+        Storage::fake('s3');
+        Storage::fake('local');
+        config(['filesystems.archive_root_folder' => 'wadi-alain-archive']);
+
+        // Seed archive structure as Super Admin first
+        $superAdmin = $this->actingAsSuperAdmin();
+        $this->seed(ArchiveRootFolderSeeder::class);
+
+        $rootFolder = Folder::query()->whereNull('parent_id')->where('name', 'wadi-alain-archive')->firstOrFail();
+
+        $hrDeptId = (int) $this->postJson('/api/v1/departments', ['name' => 'قسم الموارد البشرية'])
+            ->assertCreated()
+            ->json('data.id');
+        $financeDeptId = (int) $this->postJson('/api/v1/departments', ['name' => 'قسم المالية'])
+            ->assertCreated()
+            ->json('data.id');
+
+        $hrMainFolder = Folder::query()->where('department_id', $hrDeptId)->where('parent_id', $rootFolder->id)->firstOrFail();
+        $financeMainFolder = Folder::query()->where('department_id', $financeDeptId)->where('parent_id', $rootFolder->id)->firstOrFail();
+
+        $generalFolderId = (int) $this->postJson('/api/v1/archive/folders', [
+            'name' => 'الأرشيف العام',
+        ])->assertCreated()->json('data.id');
+
+        $hrSubAId = (int) $this->postJson('/api/v1/archive/folders', [
+            'name' => 'ملفات التوظيف',
+            'parent_id' => $hrMainFolder->id,
+        ])->assertCreated()->json('data.id');
+
+        $hrSubBId = (int) $this->postJson('/api/v1/archive/folders', [
+            'name' => 'أرشيف الإجازات',
+            'parent_id' => $hrMainFolder->id,
+        ])->assertCreated()->json('data.id');
+
+        $financeSubId = (int) $this->postJson('/api/v1/archive/folders', [
+            'name' => 'سندات الصرف',
+            'parent_id' => $financeMainFolder->id,
+        ])->assertCreated()->json('data.id');
+
+        // Create HR Employee with archive.view + archive.update-folders permissions (NOT super_admin)
+        $hrEmployee = User::withoutEvents(
+            fn () => User::factory()->create([
+                'is_active' => true,
+                'must_change_password' => false,
+            ])
+        );
+        $hrEmployee->departments()->attach($hrDeptId, ['is_active' => true]);
+        $hrEmployee->givePermissionTo([
+            SystemPermission::ARCHIVE_VIEW->value,
+            SystemPermission::ARCHIVE_UPDATE_FOLDERS->value,
+        ]);
+
+        // Also create an HR employee WITHOUT archive.update-folders permission
+        $hrViewerOnly = User::withoutEvents(
+            fn () => User::factory()->create([
+                'is_active' => true,
+                'must_change_password' => false,
+            ])
+        );
+        $hrViewerOnly->departments()->attach($hrDeptId, ['is_active' => true]);
+        $hrViewerOnly->givePermissionTo([SystemPermission::ARCHIVE_VIEW->value]);
+
+        // A. Employee WITHOUT permission is blocked with 403 even on their own department folder
+        Sanctum::actingAs($hrViewerOnly, ['*']);
+        $this->patchJson("/api/v1/archive/folders/{$hrSubAId}", ['name' => 'تعديل غير مصرح'])
+            ->assertForbidden();
+        $this->patchJson("/api/v1/archive/folders/{$hrSubAId}/move", ['target_parent_id' => null])
+            ->assertForbidden();
+
+        // B. Switch to HR Employee WITH archive.update-folders permission
+        Sanctum::actingAs($hrEmployee, ['*']);
+
+        // 1. Blocked from updating Root Folder & Department Main Folder (409)
+        $this->patchJson("/api/v1/archive/folders/{$rootFolder->id}", ['name' => 'محاولة تعديل الروت'])
+            ->assertStatus(409)
+            ->assertJsonPath('errors.code', 'PROTECTED_ARCHIVE_FOLDER');
+
+        $this->patchJson("/api/v1/archive/folders/{$hrMainFolder->id}", ['name' => 'محاولة تعديل مجلد القسم'])
+            ->assertStatus(409)
+            ->assertJsonPath('errors.code', 'PROTECTED_ARCHIVE_FOLDER');
+
+        // 2. Blocked from updating General Folder or another department's folder (403)
+        $this->patchJson("/api/v1/archive/folders/{$generalFolderId}", ['name' => 'محاولة تعديل العام'])
+            ->assertForbidden()
+            ->assertJsonPath('errors.code', 'ARCHIVE_DEPARTMENT_FORBIDDEN');
+
+        $this->patchJson("/api/v1/archive/folders/{$financeSubId}", ['name' => 'محاولة تعديل المالية'])
+            ->assertForbidden()
+            ->assertJsonPath('errors.code', 'ARCHIVE_DEPARTMENT_FORBIDDEN');
+
+        // 3. ALLOWED to update subfolder inside own HR department (200)
+        $this->patchJson("/api/v1/archive/folders/{$hrSubAId}", ['name' => 'ملفات التوظيف 2026'])
+            ->assertOk()
+            ->assertJsonPath('data.name', 'ملفات التوظيف 2026')
+            ->assertJsonPath('data.s3_path', 'wadi-alain-archive/قسم-الموارد-البشرية/ملفات-التوظيف-2026');
+
+        // 4. Blocked from moving another department's folder or a General Folder (403)
+        $this->patchJson("/api/v1/archive/folders/{$financeSubId}/move", ['target_parent_id' => $hrMainFolder->id])
+            ->assertForbidden()
+            ->assertJsonPath('errors.code', 'ARCHIVE_DEPARTMENT_FORBIDDEN');
+
+        $this->patchJson("/api/v1/archive/folders/{$generalFolderId}/move", ['target_parent_id' => $hrMainFolder->id])
+            ->assertForbidden()
+            ->assertJsonPath('errors.code', 'ARCHIVE_DEPARTMENT_FORBIDDEN');
+
+        // 5. Blocked from moving own HR subfolder into Finance department or into a non-root General Folder (403)
+        $this->patchJson("/api/v1/archive/folders/{$hrSubAId}/move", ['target_parent_id' => $financeMainFolder->id])
+            ->assertForbidden()
+            ->assertJsonPath('errors.code', 'ARCHIVE_DEPARTMENT_FORBIDDEN');
+
+        $this->patchJson("/api/v1/archive/folders/{$hrSubAId}/move", ['target_parent_id' => $generalFolderId])
+            ->assertForbidden()
+            ->assertJsonPath('errors.code', 'ARCHIVE_DEPARTMENT_FORBIDDEN');
+
+        // 6. ALLOWED to move own HR subfolder into another subfolder inside HR department (200)
+        $this->patchJson("/api/v1/archive/folders/{$hrSubAId}/move", ['target_parent_id' => $hrSubBId])
+            ->assertOk()
+            ->assertJsonPath('data.parent_id', $hrSubBId)
+            ->assertJsonPath('data.department_id', $hrDeptId)
+            ->assertJsonPath('data.s3_path', 'wadi-alain-archive/قسم-الموارد-البشرية/أرشيف-الإجازات/ملفات-التوظيف-2026');
+
+        // 7. ALLOWED to move own HR subfolder out of HR department directly to the Root Folder (department_id becomes null!)
+        $this->patchJson("/api/v1/archive/folders/{$hrSubAId}/move", ['target_parent_id' => null])
+            ->assertOk()
+            ->assertJsonPath('data.parent_id', $rootFolder->id)
+            ->assertJsonPath('data.department_id', null)
+            ->assertJsonPath('data.s3_path', 'wadi-alain-archive/ملفات-التوظيف-2026');
+
+        // 8. Once moved to Root (department_id = null), HR employee can no longer modify it (403), while Super Admin can!
+        $this->patchJson("/api/v1/archive/folders/{$hrSubAId}", ['name' => 'تعديل بعد النقل للروت'])
+            ->assertForbidden()
+            ->assertJsonPath('errors.code', 'ARCHIVE_DEPARTMENT_FORBIDDEN');
+
+        Sanctum::actingAs($superAdmin, ['*']);
+        $this->patchJson("/api/v1/archive/folders/{$hrSubAId}", ['name' => 'لائحة عامة للمؤسسة'])
+            ->assertOk()
+            ->assertJsonPath('data.name', 'لائحة عامة للمؤسسة');
+    }
+
+    public function test_updating_department_name_automatically_renames_its_archive_folder_and_relocates_s3_files(): void
+    {
+        Storage::fake('s3');
+        Storage::fake('local');
+        config(['filesystems.archive_root_folder' => 'wadi-alain-archive']);
+
+        $this->actingAsSuperAdmin();
+        $this->seed(ArchiveRootFolderSeeder::class);
+
+        $rootFolder = Folder::query()->whereNull('parent_id')->where('name', 'wadi-alain-archive')->firstOrFail();
+
+        // 1. Create department -> auto-creates its archive folder
+        $deptId = (int) $this->postJson('/api/v1/departments', [
+            'name' => 'قسم العلاقات العامة',
+            'description' => 'العلاقات الخارجية',
+        ])->assertCreated()->json('data.id');
+
+        $deptFolder = Folder::query()
+            ->where('department_id', $deptId)
+            ->where('parent_id', $rootFolder->id)
+            ->firstOrFail();
+
+        // 2. Create a subfolder inside the department folder and upload a file
+        $subId = (int) $this->postJson('/api/v1/archive/folders', [
+            'name' => 'بيانات صحفية',
+            'parent_id' => $deptFolder->id,
+        ])->assertCreated()->json('data.id');
+
+        $uploadRes = $this->post('/api/v1/archive/files', [
+            'folder_id' => $subId,
+            'files' => UploadedFile::fake()->create('press-2026.pdf', 110, 'application/pdf'),
+        ], ['Accept' => 'application/json'])->assertCreated();
+
+        $fileId = (int) $uploadRes->json('data.files.0.id');
+        $oldStorageKey = (string) $uploadRes->json('data.files.0.storage_key');
+        $this->assertStringStartsWith('wadi-alain-archive/قسم-العلاقات-العامة/بيانات-صحفية/', $oldStorageKey);
+        Storage::disk('s3')->assertExists($oldStorageKey);
+
+        // 3. Rename the Department -> automatically renames its Archive folder and relocates nested S3 files!
+        $this->patchJson("/api/v1/departments/{$deptId}", [
+            'name' => 'قسم الاتصال المؤسسي',
+        ])->assertOk()
+            ->assertJsonPath('data.name', 'قسم الاتصال المؤسسي');
+
+        $this->assertSame('قسم الاتصال المؤسسي', $deptFolder->fresh()->name);
+
+        $relocatedFile = File::findOrFail($fileId);
+        $this->assertStringStartsWith('wadi-alain-archive/قسم-الاتصال-المؤسسي/بيانات-صحفية/', $relocatedFile->storage_key);
+        Storage::disk('s3')->assertExists($relocatedFile->storage_key);
+        Storage::disk('s3')->assertMissing($oldStorageKey);
+
+        $this->assertDatabaseHas('activity_log', [
+            'log_name' => 'archive',
+            'event' => 'updated',
+            'subject_id' => $deptFolder->id,
+            'description' => 'تم تحديث اسم مجلد الأرشيف تلقائياً من (قسم العلاقات العامة) إلى (قسم الاتصال المؤسسي) تبعاً لتحديث اسم القسم.',
+        ]);
     }
 }

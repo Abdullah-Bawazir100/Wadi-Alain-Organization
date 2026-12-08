@@ -104,6 +104,58 @@ class DepartmentActionsTest extends TestCase
         $this->assertSame($updated, $action->execute(1, $dto));
     }
 
+    public function test_update_department_action_syncs_archive_folder_name_only_when_name_changes(): void
+    {
+        $actor = new User;
+        $actor->forceFill(['id' => 1, 'name' => 'مدير']);
+
+        $department = new Department(['name' => 'قسم العلاقات']);
+        $department->forceFill(['id' => 3]);
+
+        $renamedDepartment = new Department(['name' => 'قسم الاتصال المؤسسي']);
+        $renamedDepartment->forceFill(['id' => 3]);
+
+        $repository = Mockery::mock(DepartmentRepositoryInterface::class);
+        $provisioner = Mockery::mock(DepartmentArchiveProvisionerInterface::class);
+
+        // 1. Name changed -> syncDepartmentName is called
+        $repository->shouldReceive('findById')->once()->with(3)->andReturn($department);
+        $repository->shouldReceive('update')
+            ->once()
+            ->with($department, ['name' => 'قسم الاتصال المؤسسي'])
+            ->andReturn($renamedDepartment);
+
+        $provisioner->shouldReceive('syncDepartmentName')
+            ->once()
+            ->with($renamedDepartment, 'قسم العلاقات', $actor)
+            ->andReturn(new Folder(['name' => 'قسم الاتصال المؤسسي', 'department_id' => 3]));
+
+        $action = new UpdateDepartmentAction(
+            departmentRepository: $repository,
+            archiveProvisioner: $provisioner,
+        );
+
+        $this->assertSame(
+            $renamedDepartment,
+            $action->execute(3, UpdateDepartmentDTO::fromArray(['name' => 'قسم الاتصال المؤسسي']), $actor)
+        );
+
+        // 2. Only description changed (same name) -> syncDepartmentName is NOT called
+        $sameNameDept = new Department(['name' => 'قسم الاتصال المؤسسي', 'description' => 'وصف جديد']);
+        $sameNameDept->forceFill(['id' => 3]);
+
+        $repository->shouldReceive('findById')->once()->with(3)->andReturn($renamedDepartment);
+        $repository->shouldReceive('update')
+            ->once()
+            ->with($renamedDepartment, ['description' => 'وصف جديد'])
+            ->andReturn($sameNameDept);
+
+        $this->assertSame(
+            $sameNameDept,
+            $action->execute(3, UpdateDepartmentDTO::fromArray(['description' => 'وصف جديد']), $actor)
+        );
+    }
+
     public function test_deactivate_department_throws_409_when_already_inactive(): void
     {
         $department = new Department(['name' => 'موقف', 'is_active' => false]);

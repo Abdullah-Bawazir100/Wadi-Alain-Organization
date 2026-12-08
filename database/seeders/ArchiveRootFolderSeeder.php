@@ -2,6 +2,7 @@
 
 namespace Database\Seeders;
 
+use App\Models\Folder;
 use App\Models\User;
 use App\Modules\Archive\Domain\Contracts\ArchiveCloudStorageInterface;
 use App\Modules\Archive\Domain\Repositories\FolderRepositoryInterface;
@@ -21,16 +22,23 @@ class ArchiveRootFolderSeeder extends Seeder
         $cloudStorage = app(ArchiveCloudStorageInterface::class);
         $folderRepository = app(FolderRepositoryInterface::class);
 
-        $rootName = $cloudStorage->rootFolder();
+        $configuredRootName = $cloudStorage->configuredRootFolder();
         $adminId = User::query()->where('user_name', 'admin')->value('id');
 
-        $rootFolder = $folderRepository->findOrCreateRootFolder(
-            rootName: $rootName,
+        $existingRenamedRoot = Folder::query()
+            ->whereNull('parent_id')
+            ->whereNull('department_id')
+            ->whereHas('children')
+            ->orderBy('id')
+            ->first();
+
+        $rootFolder = $existingRenamedRoot ?? $folderRepository->findOrCreateRootFolder(
+            rootName: $configuredRootName,
             createdBy: $adminId !== null ? (int) $adminId : null,
         );
 
         if ($this->shouldCreateOnCloud()) {
-            $cloudStorage->ensureFolderOnCloud([$rootName]);
+            $cloudStorage->ensureFolderOnCloud([$rootFolder->name]);
         }
 
         if (app()->bound(ResponseCacheInvalidatorInterface::class)) {

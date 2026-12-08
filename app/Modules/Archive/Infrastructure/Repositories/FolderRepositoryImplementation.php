@@ -7,6 +7,7 @@ use App\Modules\Archive\Application\DTOs\FolderFilterDTO;
 use App\Modules\Archive\Domain\Repositories\FolderRepositoryInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 
 class FolderRepositoryImplementation implements FolderRepositoryInterface
 {
@@ -25,7 +26,11 @@ class FolderRepositoryImplementation implements FolderRepositoryInterface
         return Folder::query()
             ->whereNull('parent_id')
             ->whereRaw('LOWER(name) = ?', [$normalized])
-            ->first();
+            ->first()
+            ?? Folder::query()
+                ->whereNull('parent_id')
+                ->orderBy('id')
+                ->first();
     }
 
     public function findOrCreateRootFolder(string $rootName, ?int $createdBy = null): Folder
@@ -83,11 +88,15 @@ class FolderRepositoryImplementation implements FolderRepositoryInterface
             ->find($id);
     }
 
-    public function existsSiblingWithName(string $name, ?int $parentId): bool
+    public function existsSiblingWithName(string $name, ?int $parentId, ?int $excludeFolderId = null): bool
     {
         $normalized = mb_strtolower(trim($name));
 
         return Folder::query()
+            ->when(
+                $excludeFolderId !== null,
+                static fn (Builder $q) => $q->whereKeyNot($excludeFolderId),
+            )
             ->when(
                 $parentId === null,
                 static fn (Builder $q) => $q->whereNull('parent_id'),
@@ -128,6 +137,15 @@ class FolderRepositoryImplementation implements FolderRepositoryInterface
             ->loadCount(['children', 'files']);
     }
 
+    public function updateName(Folder $folder, string $newName): Folder
+    {
+        $folder->forceFill(['name' => trim($newName)])->save();
+
+        return $folder->refresh()
+            ->load(['department:id,name,is_active', 'creator:id,name', 'childrenRecursive'])
+            ->loadCount(['children', 'files']);
+    }
+
     public function resolveAncestorChain(Folder $folder): array
     {
         $chain = [
@@ -160,6 +178,56 @@ class FolderRepositoryImplementation implements FolderRepositoryInterface
         }
 
         return $chain;
+    }
+
+    public function collectSubtreeFolderIds(int $folderId): array
+    {
+        $collected = [$folderId];
+        $currentLevelIds = [$folderId];
+
+        while ($currentLevelIds !== []) {
+            /** @var list<int> $childIds */
+            $childIds = Folder::query()
+                ->whereIn('parent_id', $currentLevelIds)
+                ->pluck('id')
+                ->map(static fn (mixed $id): int => (int) $id)
+                ->all();
+
+            $newChildIds = array_values(array_diff($childIds, $collected));
+
+            if ($newChildIds === []) {
+                break;
+            }
+
+            array_push($collected, ...$newChildIds);
+            $currentLevelIds = $newChildIds;
+        }
+
+        return $collected;
+    }
+
+    public function moveSubtree(
+        Folder $folder,
+        int $newParentId,
+        ?int $newDepartmentId,
+        array $subtreeFolderIds,
+    ): Folder {
+        DB::transaction(static function () use ($folder, $newParentId, $newDepartmentId, $subtreeFolderIds): void {
+            $folder->forceFill([
+                'parent_id' => $newParentId,
+                'department_id' => $newDepartmentId,
+            ])->save();
+
+            if ($subtreeFolderIds !== []) {
+                Folder::query()
+                    ->whereIn('id', $subtreeFolderIds)
+                    ->update(['department_id' => $newDepartmentId]);
+            }
+        });
+
+        return $folder->refresh()
+            ->load(['department:id,name,is_active', 'creator:id,name', 'childrenRecursive'])
+            ->loadCount(['children', 'files']);
     }
 
     public function paginate(FolderFilterDTO $filter): LengthAwarePaginator

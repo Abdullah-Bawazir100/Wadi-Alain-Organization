@@ -183,6 +183,12 @@ class SystemPermissionMatrixTest extends TestCase
             SystemPermission::ARCHIVE_CREATE_FOLDERS->value => [
                 ['POST', '/api/v1/archive/folders', []],
             ],
+            SystemPermission::ARCHIVE_UPDATE_FOLDERS->value => [
+                ['PUT', '/api/v1/archive/folders/999999', []],
+                ['PATCH', '/api/v1/archive/folders/999999', []],
+                ['PUT', '/api/v1/archive/folders/999999/move', []],
+                ['PATCH', '/api/v1/archive/folders/999999/move', []],
+            ],
             SystemPermission::ARCHIVE_UPLOAD_FILES->value => [
                 ['POST', '/api/v1/archive/files', []],
             ],

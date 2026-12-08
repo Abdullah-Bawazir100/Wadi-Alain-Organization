@@ -9,6 +9,8 @@ interface ArchiveCloudStorageInterface
 {
     public function rootFolder(): string;
 
+    public function configuredRootFolder(): string;
+
     public function bucketName(): string;
 
     public function isCloudConfigured(): bool;
@@ -47,6 +49,18 @@ interface ArchiveCloudStorageInterface
     public function uploadStagedFileToCloud(string $stagedPath, string $targetStorageKey, ?string $mimeType = null): void;
 
     public function deleteStagedFile(string $stagedPath): void;
+
+    /**
+     * Relocate an object inside the cloud archive disk from old key to new key.
+     *
+     * @throws ArchiveStorageException
+     */
+    public function moveObjectOnCloud(string $fromStorageKey, string $toStorageKey): void;
+
+    /**
+     * Delete an empty/relocated folder prefix from the cloud archive disk.
+     */
+    public function deleteDirectoryOnCloud(string $s3DirectoryPath): void;
 
     public function temporaryViewUrl(string $storageKey): ?string;
 
