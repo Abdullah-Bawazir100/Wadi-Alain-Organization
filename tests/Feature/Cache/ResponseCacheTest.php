@@ -74,13 +74,13 @@ class ResponseCacheTest extends TestCase
             ->assertHeader('X-Cache-Status', 'HIT')
             ->assertJsonPath('data.weekly_activity_statistics.week_total', 0);
 
-        // Creating a department triggers an activity log -> invalidates cache
+        // Creating a department triggers activity logs (department + its archive folder) -> invalidates cache
         $this->postJson('/api/v1/departments', ['name' => 'قسم جديد'])->assertCreated();
 
         $afterActivity = $this->getJson('/api/v1/activity-logs/stats/weekly');
         $afterActivity->assertOk()
             ->assertHeader('X-Cache-Status', 'MISS')
-            ->assertJsonPath('data.weekly_activity_statistics.week_total', 1);
+            ->assertJsonPath('data.weekly_activity_statistics.week_total', 2);
     }
 
     public function test_auth_me_is_never_cached_and_cache_cannot_bypass_auth_guards(): void

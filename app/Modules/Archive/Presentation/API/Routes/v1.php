@@ -1,0 +1,39 @@
+<?php
+
+use App\Modules\Archive\Presentation\API\Controllers\FileController;
+use App\Modules\Archive\Presentation\API\Controllers\FolderController;
+use App\Modules\Identity\Domain\Enums\SystemPermission;
+use Illuminate\Support\Facades\Route;
+use Spatie\ResponseCache\Middlewares\CacheResponse;
+
+Route::prefix('archive')
+    ->middleware(['auth:sanctum', 'user.active', 'password.changed'])
+    ->group(function (): void {
+        // Folders (Create & View only)
+        Route::get('folders', [FolderController::class, 'index'])
+            ->name('archive.folders.index')
+            ->middleware(['permission:'.SystemPermission::ARCHIVE_VIEW->value, CacheResponse::for(lifetime: 300)]);
+
+        Route::get('folders/{folder}', [FolderController::class, 'show'])
+            ->whereNumber('folder')
+            ->name('archive.folders.show')
+            ->middleware(['permission:'.SystemPermission::ARCHIVE_VIEW->value, CacheResponse::for(lifetime: 300)]);
+
+        Route::post('folders', [FolderController::class, 'store'])
+            ->name('archive.folders.store')
+            ->middleware('permission:'.SystemPermission::ARCHIVE_CREATE_FOLDERS->value);
+
+        // Files (Create/Upload & View only)
+        Route::get('files', [FileController::class, 'index'])
+            ->name('archive.files.index')
+            ->middleware(['permission:'.SystemPermission::ARCHIVE_VIEW->value, CacheResponse::for(lifetime: 300)]);
+
+        Route::get('files/{file}', [FileController::class, 'show'])
+            ->whereNumber('file')
+            ->name('archive.files.show')
+            ->middleware(['permission:'.SystemPermission::ARCHIVE_VIEW->value, CacheResponse::for(lifetime: 300)]);
+
+        Route::post('files', [FileController::class, 'store'])
+            ->name('archive.files.store')
+            ->middleware(['permission:'.SystemPermission::ARCHIVE_UPLOAD_FILES->value, 'throttle:uploads']);
+    });

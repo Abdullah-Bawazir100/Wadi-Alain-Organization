@@ -41,6 +41,11 @@ enum SystemPermission: string
     case SETTINGS_VIEW = 'settings.view';
     case SETTINGS_UPDATE = 'settings.update';
 
+    // Archive Management
+    case ARCHIVE_VIEW = 'archive.view';
+    case ARCHIVE_CREATE_FOLDERS = 'archive.create-folders';
+    case ARCHIVE_UPLOAD_FILES = 'archive.upload-files';
+
     public const GUARD = 'sanctum';
 
     public function group(): string
@@ -76,6 +81,10 @@ enum SystemPermission: string
 
             self::SETTINGS_VIEW,
             self::SETTINGS_UPDATE => 'settings',
+
+            self::ARCHIVE_VIEW,
+            self::ARCHIVE_CREATE_FOLDERS,
+            self::ARCHIVE_UPLOAD_FILES => 'archive',
         };
     }
 
@@ -112,6 +121,10 @@ enum SystemPermission: string
 
             self::SETTINGS_VIEW => 'عرض الإعدادات',
             self::SETTINGS_UPDATE => 'تعديل الإعدادات',
+
+            self::ARCHIVE_VIEW => 'عرض الأرشيف والمجلدات والملفات',
+            self::ARCHIVE_CREATE_FOLDERS => 'إنشاء مجلدات الأرشيف',
+            self::ARCHIVE_UPLOAD_FILES => 'رفع ملفات الأرشيف',
         };
     }
 
@@ -124,6 +137,7 @@ enum SystemPermission: string
             'activity_logs' => 'سجل النشاط',
             'roles' => 'إدارة الأدوار والصلاحيات',
             'settings' => 'إعدادات النظام',
+            'archive' => 'إدارة الأرشيف',
             default => $group,
         };
     }
@@ -140,6 +154,7 @@ enum SystemPermission: string
             'activity_logs',
             'roles',
             'settings',
+            'archive',
         ];
     }
 

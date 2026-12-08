@@ -172,6 +172,20 @@ class SystemPermissionMatrixTest extends TestCase
                 ['PUT', '/api/v1/settings', []],
                 ['PATCH', '/api/v1/settings', []],
             ],
+
+            // Archive (6 routes)
+            SystemPermission::ARCHIVE_VIEW->value => [
+                ['GET', '/api/v1/archive/folders'],
+                ['GET', '/api/v1/archive/folders/999999'],
+                ['GET', '/api/v1/archive/files'],
+                ['GET', '/api/v1/archive/files/999999'],
+            ],
+            SystemPermission::ARCHIVE_CREATE_FOLDERS->value => [
+                ['POST', '/api/v1/archive/folders', []],
+            ],
+            SystemPermission::ARCHIVE_UPLOAD_FILES->value => [
+                ['POST', '/api/v1/archive/files', []],
+            ],
         ];
 
         // Ensure every single SystemPermission enum case is represented in this matrix

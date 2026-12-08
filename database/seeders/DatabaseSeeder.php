@@ -18,6 +18,7 @@ class DatabaseSeeder extends Seeder
             RolesAndPermissionsSeeder::class,
             SystemSettingsSeeder::class,
             AdminUserSeeder::class,
+            ArchiveRootFolderSeeder::class,
         ]);
     }
 }

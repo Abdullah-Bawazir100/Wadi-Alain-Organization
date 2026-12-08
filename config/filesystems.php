@@ -17,6 +17,16 @@ return [
 
     'attachments_disk' => env('ATTACHMENTS_DISK', env('FILESYSTEM_DISK', 'local')),
 
+    'archive_disk' => env('ARCHIVE_DISK', 's3'),
+
+    'archive_staging_disk' => env('ARCHIVE_STAGING_DISK', 'local'),
+
+    'archive_root_folder' => env('ARCHIVE_S3_ROOT_FOLDER', 'wadi-alain-archive'),
+
+    'archive_signed_url_ttl_minutes' => (int) env('ARCHIVE_SIGNED_URL_TTL_MINUTES', 30),
+
+    'archive_upload_queue' => env('ARCHIVE_UPLOAD_QUEUE', 'default'),
+
     /*
     |--------------------------------------------------------------------------
     | Filesystem Disks

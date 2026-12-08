@@ -3,6 +3,8 @@
 namespace Tests\Unit\Departments;
 
 use App\Models\Department;
+use App\Models\Folder;
+use App\Models\User;
 use App\Modules\Departments\Application\Actions\ActivateDepartmentAction;
 use App\Modules\Departments\Application\Actions\CreateDepartmentAction;
 use App\Modules\Departments\Application\Actions\DeactivateDepartmentAction;
@@ -22,6 +24,7 @@ use App\Modules\Departments\Domain\Exceptions\DepartmentNotFoundException;
 use App\Modules\Departments\Domain\Repositories\DepartmentRepositoryInterface;
 use App\Shared\ActivityLog\Contracts\ActivityLoggerInterface;
 use App\Shared\ActivityLog\DTOs\RecordActivityDTO;
+use App\Shared\Archive\Contracts\DepartmentArchiveProvisionerInterface;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Mockery;
 use Mockery\Adapter\Phpunit\MockeryPHPUnitIntegration;
@@ -45,6 +48,32 @@ class DepartmentActionsTest extends TestCase
         $action = new CreateDepartmentAction($repository);
 
         $this->assertSame($department, $action->execute($dto));
+    }
+
+    public function test_create_department_action_provisions_archive_folder_when_provisioner_is_injected(): void
+    {
+        $actor = new User;
+        $actor->forceFill(['id' => 1, 'name' => 'مدير']);
+
+        $dto = CreateDepartmentDTO::fromArray(['name' => 'قسم الإعلام', 'description' => 'الإعلام']);
+        $department = new Department(['name' => 'قسم الإعلام', 'description' => 'الإعلام']);
+        $department->forceFill(['id' => 7]);
+
+        $repository = Mockery::mock(DepartmentRepositoryInterface::class);
+        $repository->shouldReceive('create')
+            ->once()
+            ->with($dto->toArray())
+            ->andReturn($department);
+
+        $provisioner = Mockery::mock(DepartmentArchiveProvisionerInterface::class);
+        $provisioner->shouldReceive('provisionForDepartment')
+            ->once()
+            ->with($department, $actor)
+            ->andReturn(new Folder(['name' => 'قسم الإعلام', 'department_id' => 7]));
+
+        $action = new CreateDepartmentAction($repository, $provisioner);
+
+        $this->assertSame($department, $action->execute($dto, $actor));
     }
 
     public function test_find_department_by_id_throws_when_missing(): void
