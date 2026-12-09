@@ -25,6 +25,13 @@ class FileRepositoryImplementation implements FileRepositoryInterface
             ->find($id);
     }
 
+    public function existsByStorageKey(string $storageKey): bool
+    {
+        return File::withTrashed()
+            ->where('storage_key', $storageKey)
+            ->exists();
+    }
+
     public function updateStatus(int $id, string $status): ?File
     {
         $file = File::query()->find($id);

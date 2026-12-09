@@ -2,12 +2,10 @@
 
 namespace App\Modules\Archive\Application\DTOs;
 
-use Illuminate\Http\UploadedFile;
-
-final readonly class UploadArchiveFilesDTO
+final readonly class ConfirmArchiveUploadsDTO
 {
     /**
-     * @param  list<UploadedFile>  $files
+     * @param  list<ConfirmArchiveFileItemDTO>  $files
      */
     public function __construct(
         public int $folderId,

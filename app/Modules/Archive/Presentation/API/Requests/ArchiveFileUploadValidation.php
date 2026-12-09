@@ -1,0 +1,94 @@
+<?php
+
+namespace App\Modules\Archive\Presentation\API\Requests;
+
+use Closure;
+
+final class ArchiveFileUploadValidation
+{
+    public const MAX_FILES_PER_REQUEST = 20;
+
+    public const MAX_FILE_SIZE_BYTES = 52428800; // 50 MB
+
+    private const BLOCKED_EXTENSIONS = [
+        'php',
+        'phtml',
+        'phar',
+        'php3',
+        'php4',
+        'php5',
+        'exe',
+        'bat',
+        'cmd',
+        'com',
+        'msi',
+        'sh',
+    ];
+
+    /**
+     * Normalize flat single-file fields into a single-element `files` array
+     * so callers can submit either one file directly or multiple under `files`.
+     *
+     * @param  array<string, mixed>  $data
+     * @param  list<string>  $itemFields
+     * @return array<string, mixed>
+     */
+    public static function normalizeFilesPayload(array $data, array $itemFields): array
+    {
+        if (array_key_exists('files', $data)) {
+            $rawFiles = $data['files'];
+
+            if (is_string($rawFiles)) {
+                $trimmed = trim($rawFiles);
+
+                if (str_starts_with($trimmed, '{') || str_starts_with($trimmed, '[')) {
+                    $decoded = json_decode($trimmed, true);
+
+                    if (json_last_error() === JSON_ERROR_NONE && is_array($decoded)) {
+                        $rawFiles = $decoded;
+                    }
+                }
+            }
+
+            if (is_array($rawFiles) && ! array_is_list($rawFiles)) {
+                $rawFiles = [$rawFiles];
+            }
+
+            $data['files'] = $rawFiles;
+
+            return $data;
+        }
+
+        $singleItem = [];
+
+        foreach ($itemFields as $field) {
+            if (array_key_exists($field, $data)) {
+                $singleItem[$field] = $data[$field];
+            }
+        }
+
+        if ($singleItem !== []) {
+            $data['files'] = [$singleItem];
+        }
+
+        return $data;
+    }
+
+    /**
+     * Validate that a filename does not carry a blocked executable extension.
+     */
+    public static function safeFileNameRule(): Closure
+    {
+        return static function (string $attribute, mixed $value, Closure $fail): void {
+            if (! is_string($value)) {
+                return;
+            }
+
+            $ext = strtolower((string) pathinfo(trim($value), PATHINFO_EXTENSION));
+
+            if ($ext !== '' && in_array($ext, self::BLOCKED_EXTENSIONS, true)) {
+                $fail('نوع الملف المرفوع غير مسموح به لأسباب أمنية.');
+            }
+        };
+    }
+}

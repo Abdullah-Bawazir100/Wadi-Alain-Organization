@@ -25,6 +25,8 @@ return [
 
     'archive_signed_url_ttl_minutes' => (int) env('ARCHIVE_SIGNED_URL_TTL_MINUTES', 30),
 
+    'archive_upload_url_ttl_minutes' => (int) env('ARCHIVE_UPLOAD_URL_TTL_MINUTES', 15),
+
     'archive_upload_queue' => env('ARCHIVE_UPLOAD_QUEUE', 'default'),
 
     /*
