@@ -5,7 +5,7 @@ namespace App\Modules\Archive\Infrastructure\Services;
 use App\Models\Department;
 use App\Models\Folder;
 use App\Models\User;
-use App\Modules\Archive\Application\Jobs\RelocateArchiveFolderOnS3Job;
+use App\Modules\Archive\Application\Services\ArchiveFolderSubtreeRelocator;
 use App\Modules\Archive\Domain\Contracts\ArchiveCloudStorageInterface;
 use App\Modules\Archive\Domain\Exceptions\DuplicateFolderNameException;
 use App\Modules\Archive\Domain\Exceptions\FolderHasPendingUploadsException;
@@ -25,6 +25,7 @@ class ArchiveDepartmentFolderProvisioner implements DepartmentArchiveProvisioner
         private readonly ArchiveCloudStorageInterface $cloudStorage,
         private readonly ActivityLoggerInterface $activityLogger,
         private readonly ResponseCacheInvalidatorInterface $cacheInvalidator,
+        private readonly ArchiveFolderSubtreeRelocator $subtreeRelocator = new ArchiveFolderSubtreeRelocator,
     ) {}
 
     public function provisionForDepartment(Department $department, ?User $actor = null): Folder
@@ -128,21 +129,14 @@ class ArchiveDepartmentFolderProvisioner implements DepartmentArchiveProvisioner
 
         $updatedFolder->setAttribute('s3_path', $newS3Path);
 
-        $hasUploadedFiles = $this->fileRepository->getUploadedFilesInFolders($subtreeFolderIds)->isNotEmpty();
-
-        if (! $hasUploadedFiles) {
-            $this->relocateEmptyFolderSubtreeNow($oldS3Path, $newS3Path, $subtreeFolderIds);
-        } else {
-            if ($this->cloudStorage->isCloudConfigured()) {
-                $this->cloudStorage->ensureFolderOnCloud(array_column($newChain, 'name'));
-            }
-
-            RelocateArchiveFolderOnS3Job::dispatch(
-                oldS3Path: $oldS3Path,
-                newS3Path: $newS3Path,
-                subtreeFolderIds: $subtreeFolderIds,
-            )->onQueue($this->resolveQueueName());
-        }
+        $this->subtreeRelocator->relocate(
+            folderRepository: $this->folderRepository,
+            fileRepository: $this->fileRepository,
+            cloudStorage: $this->cloudStorage,
+            oldS3Path: $oldS3Path,
+            newS3Path: $newS3Path,
+            subtreeFolderIds: $subtreeFolderIds,
+        );
 
         $this->cacheInvalidator->clear();
 
@@ -163,37 +157,5 @@ class ArchiveDepartmentFolderProvisioner implements DepartmentArchiveProvisioner
         ));
 
         return $updatedFolder;
-    }
-
-    /**
-     * @param  list<int>  $subtreeFolderIds
-     */
-    private function relocateEmptyFolderSubtreeNow(string $oldS3Path, string $newS3Path, array $subtreeFolderIds): void
-    {
-        if (! $this->cloudStorage->isCloudConfigured()) {
-            return;
-        }
-
-        foreach ($subtreeFolderIds as $subtreeFolderId) {
-            $subFolder = $this->folderRepository->findById($subtreeFolderId);
-
-            if ($subFolder !== null) {
-                $chain = $this->folderRepository->resolveAncestorChain($subFolder);
-                $this->cloudStorage->ensureFolderOnCloud(array_column($chain, 'name'));
-            }
-        }
-
-        if (rtrim($oldS3Path, '/') !== rtrim($newS3Path, '/')) {
-            $this->cloudStorage->deleteDirectoryOnCloud($oldS3Path);
-        }
-    }
-
-    private function resolveQueueName(): string
-    {
-        if (function_exists('app') && app()->bound('config')) {
-            return (string) config('filesystems.archive_upload_queue', 'default');
-        }
-
-        return 'default';
     }
 }

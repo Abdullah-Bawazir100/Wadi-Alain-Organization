@@ -8,10 +8,16 @@ use App\Modules\Archive\Application\Actions\ConfirmPresignedUploadsAction;
 use App\Modules\Archive\Application\Actions\GeneratePresignedUploadUrlsAction;
 use App\Modules\Archive\Application\Actions\GetFileDetailsAction;
 use App\Modules\Archive\Application\Actions\ListFilesAction;
+use App\Modules\Archive\Application\Actions\MoveFilesAction;
+use App\Modules\Archive\Application\Actions\UpdateFileAction;
 use App\Modules\Archive\Application\DTOs\FileFilterDTO;
+use App\Modules\Archive\Application\DTOs\MoveFilesDTO;
+use App\Modules\Archive\Application\DTOs\UpdateFileDTO;
 use App\Modules\Archive\Presentation\API\Requests\ConfirmUploadFilesRequest;
 use App\Modules\Archive\Presentation\API\Requests\ListFilesRequest;
+use App\Modules\Archive\Presentation\API\Requests\MoveFilesRequest;
 use App\Modules\Archive\Presentation\API\Requests\PresignUploadFilesRequest;
+use App\Modules\Archive\Presentation\API\Requests\UpdateFileRequest;
 use App\Modules\Archive\Presentation\API\Resources\FileResource;
 use App\Shared\Traits\ApiResponseTrait;
 use Illuminate\Http\JsonResponse;
@@ -26,6 +32,8 @@ class FileController extends Controller
         private readonly ConfirmPresignedUploadsAction $confirmPresignedUploadsAction,
         private readonly ListFilesAction $listFilesAction,
         private readonly GetFileDetailsAction $getFileDetailsAction,
+        private readonly UpdateFileAction $updateFileAction,
+        private readonly MoveFilesAction $moveFilesAction,
     ) {}
 
     public function index(ListFilesRequest $request): JsonResponse
@@ -87,6 +95,55 @@ class FileController extends Controller
         return $this->success(
             data: new FileResource($fileRecord),
             message: 'تم جلب بيانات الملف بنجاح.',
+            statusCode: 200
+        );
+    }
+
+    public function update(int $file, UpdateFileRequest $request): JsonResponse
+    {
+        /** @var User|null $actor */
+        $actor = $request->user();
+
+        $updatedFile = $this->updateFileAction->execute(
+            new UpdateFileDTO(
+                fileId: $file,
+                originalName: (string) $request->validated('original_name'),
+            ),
+            $actor,
+        );
+
+        return $this->success(
+            data: new FileResource($updatedFile),
+            message: 'تم تحديث الملف بنجاح.',
+            statusCode: 200
+        );
+    }
+
+    public function move(MoveFilesRequest $request): JsonResponse
+    {
+        /** @var User|null $actor */
+        $actor = $request->user();
+        $rawTarget = $request->validated('target_folder_id');
+
+        /** @var list<int> $fileIds */
+        $fileIds = array_map('intval', (array) $request->validated('file_ids'));
+
+        $movedFiles = $this->moveFilesAction->execute(
+            new MoveFilesDTO(
+                fileIds: $fileIds,
+                targetFolderId: $rawTarget !== null ? (int) $rawTarget : null,
+            ),
+            $actor,
+        );
+
+        return $this->success(
+            data: [
+                'moved_count' => $movedFiles->count(),
+                'files' => FileResource::collection($movedFiles),
+            ],
+            message: $movedFiles->count() === 1
+                ? 'تم نقل الملف بنجاح.'
+                : 'تم نقل الملفات بنجاح.',
             statusCode: 200
         );
     }

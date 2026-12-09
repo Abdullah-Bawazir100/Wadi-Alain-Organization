@@ -74,6 +74,13 @@ final class ArchiveFileUploadValidation
         return $data;
     }
 
+    public static function isBlockedExtension(string $extension): bool
+    {
+        $ext = strtolower(ltrim(trim($extension), '.'));
+
+        return $ext !== '' && in_array($ext, self::BLOCKED_EXTENSIONS, true);
+    }
+
     /**
      * Validate that a filename does not carry a blocked executable extension.
      */
@@ -86,7 +93,7 @@ final class ArchiveFileUploadValidation
 
             $ext = strtolower((string) pathinfo(trim($value), PATHINFO_EXTENSION));
 
-            if ($ext !== '' && in_array($ext, self::BLOCKED_EXTENSIONS, true)) {
+            if ($ext !== '' && self::isBlockedExtension($ext)) {
                 $fail('نوع الملف المرفوع غير مسموح به لأسباب أمنية.');
             }
         };

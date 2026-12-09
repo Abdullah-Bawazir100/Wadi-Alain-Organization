@@ -189,6 +189,12 @@ class SystemPermissionMatrixTest extends TestCase
                 ['PUT', '/api/v1/archive/folders/999999/move', []],
                 ['PATCH', '/api/v1/archive/folders/999999/move', []],
             ],
+            SystemPermission::ARCHIVE_UPDATE_FILES->value => [
+                ['PUT', '/api/v1/archive/files/999999', []],
+                ['PATCH', '/api/v1/archive/files/999999', []],
+                ['PUT', '/api/v1/archive/files/move', []],
+                ['PATCH', '/api/v1/archive/files/move', []],
+            ],
             SystemPermission::ARCHIVE_UPLOAD_FILES->value => [
                 ['POST', '/api/v1/archive/files/presign', []],
                 ['POST', '/api/v1/archive/files/confirm', []],

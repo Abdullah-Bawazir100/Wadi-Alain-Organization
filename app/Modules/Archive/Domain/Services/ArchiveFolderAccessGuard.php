@@ -81,11 +81,60 @@ class ArchiveFolderAccessGuard
             return;
         }
 
-        $folder = $file->relationLoaded('folder') ? $file->folder : $file->folder()->first();
+        $folder = $this->resolveFileFolder($file);
 
         if ($folder === null || ! $this->canAccessFolderWith($folder, $ids)) {
             throw UnauthorizedDepartmentFolderAccessException::cannotAccessFile();
         }
+    }
+
+    /**
+     * @throws UnauthorizedDepartmentFolderAccessException
+     */
+    public function assertCanUpdateFile(?User $actor, File $file): void
+    {
+        $ids = $this->accessibleDepartmentIds($actor);
+
+        if ($ids === null) {
+            return;
+        }
+
+        $folder = $this->resolveFileFolder($file);
+
+        if ($folder === null || ! $this->canAccessFolderWith($folder, $ids)) {
+            throw UnauthorizedDepartmentFolderAccessException::cannotModifyFileOutsideOwnDepartment();
+        }
+    }
+
+    /**
+     * Same department scoping as folders:
+     * - Super Admin can move any file anywhere.
+     * - Non-Super-Admin users can move files only from/to General Folders (including Root) or their own active department(s).
+     *
+     * @throws UnauthorizedDepartmentFolderAccessException
+     */
+    public function assertCanMoveFile(?User $actor, File $file, Folder $targetFolder): void
+    {
+        $ids = $this->accessibleDepartmentIds($actor);
+
+        if ($ids === null) {
+            return;
+        }
+
+        $sourceFolder = $this->resolveFileFolder($file);
+
+        if ($sourceFolder === null || ! $this->canAccessFolderWith($sourceFolder, $ids)) {
+            throw UnauthorizedDepartmentFolderAccessException::cannotModifyFileOutsideOwnDepartment();
+        }
+
+        if (! $this->canAccessFolderWith($targetFolder, $ids)) {
+            throw UnauthorizedDepartmentFolderAccessException::cannotMoveFileToTargetDepartment();
+        }
+    }
+
+    private function resolveFileFolder(File $file): ?Folder
+    {
+        return $file->relationLoaded('folder') ? $file->folder : $file->folder()->first();
     }
 
     /**

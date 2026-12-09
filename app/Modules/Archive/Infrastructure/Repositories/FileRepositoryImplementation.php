@@ -32,6 +32,42 @@ class FileRepositoryImplementation implements FileRepositoryInterface
             ->exists();
     }
 
+    public function existsWithNameInFolder(string $originalName, int $folderId, ?int $excludeFileId = null): bool
+    {
+        $normalized = mb_strtolower(trim($originalName));
+
+        return File::query()
+            ->where('folder_id', $folderId)
+            ->when(
+                $excludeFileId !== null,
+                static fn (Builder $query) => $query->whereKeyNot($excludeFileId)
+            )
+            ->whereRaw('LOWER(original_name) = ?', [$normalized])
+            ->exists();
+    }
+
+    public function updateOriginalName(File $file, string $newName): File
+    {
+        $file->forceFill(['original_name' => trim($newName)])->save();
+
+        return $file->refresh()->load(['folder:id,name,department_id,parent_id', 'uploader:id,name']);
+    }
+
+    public function moveFile(
+        File $file,
+        int $newFolderId,
+        string $newStorageKey,
+        ?string $newThumbnailKey,
+    ): File {
+        $file->forceFill([
+            'folder_id' => $newFolderId,
+            'storage_key' => $newStorageKey,
+            'thumbnail_key' => $newThumbnailKey,
+        ])->save();
+
+        return $file->refresh()->load(['folder:id,name,department_id,parent_id', 'uploader:id,name']);
+    }
+
     public function updateStatus(int $id, string $status): ?File
     {
         $file = File::query()->find($id);

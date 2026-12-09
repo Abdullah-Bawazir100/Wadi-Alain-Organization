@@ -50,5 +50,13 @@ Route::prefix('archive')
         Route::post('files/confirm', [FileController::class, 'confirm'])
             ->name('archive.files.confirm')
             ->middleware(['permission:'.SystemPermission::ARCHIVE_UPLOAD_FILES->value, 'throttle:uploads']);
-    });
 
+        Route::match(['put', 'patch'], 'files/move', [FileController::class, 'move'])
+            ->name('archive.files.move')
+            ->middleware('permission:'.SystemPermission::ARCHIVE_UPDATE_FILES->value);
+
+        Route::match(['put', 'patch'], 'files/{file}', [FileController::class, 'update'])
+            ->whereNumber('file')
+            ->name('archive.files.update')
+            ->middleware('permission:'.SystemPermission::ARCHIVE_UPDATE_FILES->value);
+    });
