@@ -440,7 +440,7 @@ class ForgotPasswordApiTest extends TestCase
         $this->assertCount(1, $dispatchedPayloads);
     }
 
-    public function test_deactivated_account_or_deactivated_department_cannot_request_password_reset(): void
+    public function test_deactivated_account_cannot_request_password_reset_while_deactivated_department_user_can(): void
     {
         Mail::fake();
 
@@ -454,6 +454,8 @@ class ForgotPasswordApiTest extends TestCase
         ])->assertForbidden()
             ->assertJsonPath('message', 'الحساب موقف، يرجى التواصل مع الإدارة.');
 
+        Mail::assertNothingSent();
+
         $department = Department::factory()->active()->create(['name' => 'قسم المالية']);
         $deptSuspendedUser = User::factory()->create([
             'email' => 'suspended.dept@gmail.com',
@@ -463,9 +465,6 @@ class ForgotPasswordApiTest extends TestCase
 
         $this->postJson('/api/v1/auth/forgot-password', [
             'email' => $deptSuspendedUser->email,
-        ])->assertForbidden()
-            ->assertJsonPath('errors.code', 'DEPARTMENT_DEACTIVATED');
-
-        Mail::assertNothingSent();
+        ])->assertOk();
     }
 }

@@ -12,8 +12,6 @@ final readonly class FolderFilterDTO
         public bool $allLevels = false,
         public int $perPage = 15,
         public ?int $excludeFolderId = null,
-        /** @var list<int>|null null = unrestricted (Super Admin), otherwise General Folders + these departments only */
-        public ?array $accessibleDepartmentIds = null,
     ) {}
 
     /**

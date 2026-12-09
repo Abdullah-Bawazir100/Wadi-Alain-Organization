@@ -423,7 +423,7 @@ class ArchiveActionsAndJobTest extends TestCase
         $action->execute(new UpdateFolderDTO(folderId: 3, name: 'فواتير'), $deptActor);
     }
 
-    public function test_archive_folder_access_guard_scopes_move_for_non_super_admin_to_own_department_or_root(): void
+    public function test_archive_folder_access_guard_allows_general_folders_and_own_active_department_only(): void
     {
         $guard = new ArchiveFolderAccessGuard;
 
@@ -432,6 +432,9 @@ class ArchiveActionsAndJobTest extends TestCase
 
         $generalFolder = new Folder;
         $generalFolder->forceFill(['id' => 5, 'name' => 'أرشيف عام', 'parent_id' => 1, 'department_id' => null]);
+
+        $anotherGeneralFolder = new Folder;
+        $anotherGeneralFolder->forceFill(['id' => 6, 'name' => 'لوائح عامة', 'parent_id' => 1, 'department_id' => null]);
 
         $ownDeptFolder = new Folder;
         $ownDeptFolder->forceFill(['id' => 10, 'name' => 'قسم الموارد', 'parent_id' => 1, 'department_id' => 1]);
@@ -451,9 +454,12 @@ class ArchiveActionsAndJobTest extends TestCase
         $employee->setRelation('roles', collect());
         $employee->setRelation('departments', collect([$dept]));
 
-        // Allowed: move within own department OR directly to Root Folder
+        // Allowed: update general folder, move within own department / to Root / to General Folder, and move General Folders to Root / General
+        $guard->assertCanUpdateFolder($employee, $generalFolder, $root);
         $guard->assertCanMoveFolder($employee, $ownSubFolder, $ownDeptFolder, $root);
         $guard->assertCanMoveFolder($employee, $ownSubFolder, $root, $root);
+        $guard->assertCanMoveFolder($employee, $ownSubFolder, $generalFolder, $root);
+        $guard->assertCanMoveFolder($employee, $generalFolder, $anotherGeneralFolder, $root);
 
         // Forbidden: move into another department
         try {
@@ -463,10 +469,9 @@ class ArchiveActionsAndJobTest extends TestCase
             $this->assertSame(403, $e->getCode());
         }
 
-        // Forbidden: move into a non-root general folder
         try {
-            $guard->assertCanMoveFolder($employee, $ownSubFolder, $generalFolder, $root);
-            $this->fail('Expected 403 when moving to a non-root general folder');
+            $guard->assertCanMoveFolder($employee, $generalFolder, $otherDeptFolder, $root);
+            $this->fail('Expected 403 when moving a general folder to another department');
         } catch (UnauthorizedDepartmentFolderAccessException $e) {
             $this->assertSame(403, $e->getCode());
         }

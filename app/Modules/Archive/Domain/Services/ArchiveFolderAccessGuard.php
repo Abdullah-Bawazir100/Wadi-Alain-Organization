@@ -9,7 +9,6 @@ use App\Models\User;
 use App\Modules\Archive\Domain\Exceptions\ProtectedArchiveFolderException;
 use App\Modules\Archive\Domain\Exceptions\UnauthorizedDepartmentFolderAccessException;
 use App\Modules\Identity\Domain\Services\SuperAdminGuard;
-use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 
 /**
  * Department-scoped access rules for the Archive module.
@@ -113,36 +112,10 @@ class ArchiveFolderAccessGuard
     }
 
     /**
-     * Recursively removes nested subfolders the actor cannot access from the loaded childrenRecursive tree.
-     *
-     * @param  list<int>|null  $accessibleDepartmentIds
-     */
-    public function pruneInaccessibleChildren(Folder $folder, ?array $accessibleDepartmentIds): Folder
-    {
-        if ($accessibleDepartmentIds === null || ! $folder->relationLoaded('childrenRecursive')) {
-            return $folder;
-        }
-
-        /** @var EloquentCollection<int, Folder> $children */
-        $children = $folder->getRelation('childrenRecursive');
-
-        $visible = $children
-            ->filter(fn (Folder $child): bool => $this->canAccessFolderWith($child, $accessibleDepartmentIds))
-            ->each(fn (Folder $child): Folder => $this->pruneInaccessibleChildren($child, $accessibleDepartmentIds))
-            ->values();
-
-        $folder->setRelation('childrenRecursive', $visible);
-
-        if (array_key_exists('children_count', $folder->getAttributes())) {
-            $folder->setAttribute('children_count', $visible->count());
-        }
-
-        return $folder;
-    }
-
-    /**
      * Super Admin can update ANY folder (including the Root Folder and Department Main Folders).
-     * Non-Super-Admin users (who hold archive.update-folders permission) can ONLY update subfolders belonging to their own active department(s).
+     * Non-Super-Admin users (who hold archive.update-folders permission) can update:
+     * - Any General Folder (department_id = null, excluding the Root Folder), regardless of department.
+     * - Any subfolder belonging to their own ACTIVE department(s).
      *
      * @throws ProtectedArchiveFolderException
      * @throws UnauthorizedDepartmentFolderAccessException
@@ -161,9 +134,13 @@ class ArchiveFolderAccessGuard
             throw ProtectedArchiveFolderException::cannotUpdateDepartmentFolder((string) $folder->name);
         }
 
+        if ($folder->department_id === null) {
+            return;
+        }
+
         $activeDepartmentIds = $this->activeDepartmentIds($actor);
 
-        if ($folder->department_id === null || ! in_array((int) $folder->department_id, $activeDepartmentIds, true)) {
+        if (! in_array((int) $folder->department_id, $activeDepartmentIds, true)) {
             throw UnauthorizedDepartmentFolderAccessException::cannotModifyOutsideOwnDepartment();
         }
     }
@@ -171,8 +148,10 @@ class ArchiveFolderAccessGuard
     /**
      * Root Folder and Department Main Folders cannot be moved into other folders.
      * Super Admin can move any other folder anywhere.
-     * Non-Super-Admin users (who hold archive.update-folders permission) can ONLY move subfolders from their own active department(s)
-     * either within their own active department(s) OR directly to the Root Folder.
+     * Non-Super-Admin users (who hold archive.update-folders permission) can move:
+     * - General Folders (to Root / other General Folders / their own active department).
+     * - Subfolders from their own active department(s) (within their own active department(s) / to Root / to General Folders).
+     * Moving from or into another/deactivated department is forbidden.
      *
      * @throws ProtectedArchiveFolderException
      * @throws UnauthorizedDepartmentFolderAccessException
@@ -193,15 +172,15 @@ class ArchiveFolderAccessGuard
 
         $activeDepartmentIds = $this->activeDepartmentIds($actor);
 
-        if ($folder->department_id === null || ! in_array((int) $folder->department_id, $activeDepartmentIds, true)) {
+        if ($folder->department_id !== null && ! in_array((int) $folder->department_id, $activeDepartmentIds, true)) {
             throw UnauthorizedDepartmentFolderAccessException::cannotModifyOutsideOwnDepartment();
         }
 
-        $isTargetRoot = (int) $targetParent->id === (int) $rootFolder->id || $targetParent->parent_id === null;
+        $isTargetGeneralOrRoot = $targetParent->department_id === null;
         $isTargetInOwnDepartment = $targetParent->department_id !== null
             && in_array((int) $targetParent->department_id, $activeDepartmentIds, true);
 
-        if (! $isTargetRoot && ! $isTargetInOwnDepartment) {
+        if (! $isTargetGeneralOrRoot && ! $isTargetInOwnDepartment) {
             throw UnauthorizedDepartmentFolderAccessException::cannotMoveToTargetDepartment();
         }
     }

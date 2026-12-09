@@ -32,8 +32,6 @@ class ListFoldersAction
         $rootFolder = $this->folderRepository->findRootFolder($rootName)
             ?? $this->folderRepository->findOrCreateRootFolder($rootName);
 
-        $accessibleDepartmentIds = $this->accessGuard->accessibleDepartmentIds($actor);
-
         if ($filter->parentId !== null) {
             $parent = $this->folderRepository->findById($filter->parentId);
 
@@ -41,8 +39,9 @@ class ListFoldersAction
                 throw new FolderNotFoundException('المجلد الأب المحدد غير موجود.');
             }
 
-            if (! $this->accessGuard->canAccessFolderWith($parent, $accessibleDepartmentIds)) {
-                throw UnauthorizedDepartmentFolderAccessException::cannotAccessFolder();
+            // Entering a specific folder (other than the Root Folder) requires general or own active department access
+            if ((int) $parent->id !== (int) $rootFolder->id) {
+                $this->accessGuard->assertCanAccessFolder($actor, $parent);
             }
         }
 
@@ -54,7 +53,6 @@ class ListFoldersAction
                 search: null,
                 allLevels: false,
                 perPage: $filter->perPage,
-                accessibleDepartmentIds: $accessibleDepartmentIds,
             )
             : new FolderFilterDTO(
                 parentId: $filter->parentId,
@@ -64,19 +62,10 @@ class ListFoldersAction
                 allLevels: $filter->allLevels || $filter->search !== null,
                 perPage: $filter->perPage,
                 excludeFolderId: $filter->hasParentFilter ? null : (int) $rootFolder->id,
-                accessibleDepartmentIds: $accessibleDepartmentIds,
             );
 
-        $paginator = $this->folderRepository->paginate($effectiveFilter);
-
-        foreach ($paginator->items() as $folder) {
-            if ($folder instanceof Folder) {
-                $this->accessGuard->pruneInaccessibleChildren($folder, $accessibleDepartmentIds);
-            }
-        }
-
         return [
-            'paginator' => $paginator,
+            'paginator' => $this->folderRepository->paginate($effectiveFilter),
             'rootFolder' => $rootFolder,
         ];
     }

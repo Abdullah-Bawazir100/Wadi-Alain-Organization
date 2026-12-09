@@ -30,13 +30,7 @@ class GetFolderDetailsAction
             throw new FolderNotFoundException;
         }
 
-        $accessibleDepartmentIds = $this->accessGuard->accessibleDepartmentIds($actor);
-
-        if (! $this->accessGuard->canAccessFolderWith($folder, $accessibleDepartmentIds)) {
-            throw UnauthorizedDepartmentFolderAccessException::cannotAccessFolder();
-        }
-
-        $this->accessGuard->pruneInaccessibleChildren($folder, $accessibleDepartmentIds);
+        $this->accessGuard->assertCanAccessFolder($actor, $folder);
 
         $breadcrumbs = $this->folderRepository->resolveAncestorChain($folder);
         $s3Path = $this->cloudStorage->buildFolderS3Path(array_column($breadcrumbs, 'name'));

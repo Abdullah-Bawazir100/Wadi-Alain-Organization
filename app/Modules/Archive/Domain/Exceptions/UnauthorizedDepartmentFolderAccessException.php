@@ -33,7 +33,7 @@ class UnauthorizedDepartmentFolderAccessException extends DomainException
 
     public static function cannotMoveToTargetDepartment(): self
     {
-        return new self('لا يمكنك نقل المجلد إلا داخل قسمك أو إلى المجلد الرئيسي للأرشيف.');
+        return new self('لا يمكنك نقل المجلد إلا داخل قسمك النشط أو إلى المجلدات العامة والمجلد الرئيسي للأرشيف.');
     }
 
     /**

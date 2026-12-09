@@ -15,57 +15,24 @@ class UserDepartmentAccessGuard
     ) {}
 
     /**
-     * Blocks access to the system when a non-super-admin user belongs to one or more
-     * departments and has NO active department where their membership is also active.
-     *
-     * @throws DepartmentDeactivatedException
+     * System-wide entry is controlled solely by `users.is_active`.
+     * Users whose department (or membership in `departments_users`) is deactivated
+     * are still permitted to log in and use non-department / general resources.
      */
     public function assertHasActiveDepartmentAccess(?User $user): void
     {
-        if ($user === null || ! $user->exists || $this->superAdminGuard->isSuperAdmin($user)) {
-            return;
-        }
-
-        $departments = $this->resolveUserDepartments($user);
-
-        if ($departments->isEmpty()) {
-            return;
-        }
-
-        $hasAnyActiveAccess = $departments->contains(
-            static fn (Department $department): bool => (bool) $department->is_active
-                && (bool) ($department->pivot?->is_active ?? true)
-        );
-
-        if ($hasAnyActiveAccess) {
-            return;
-        }
-
-        /** @var list<array{id: int, name: string}> $deactivatedDepartments */
-        $deactivatedDepartments = $departments
-            ->map(static fn (Department $department): array => [
-                'id' => (int) $department->id,
-                'name' => (string) $department->name,
-            ])
-            ->values()
-            ->all();
-
-        throw DepartmentDeactivatedException::allDepartmentsDeactivated($deactivatedDepartments);
+        // Intentionally left permissive: department deactivation only restricts
+        // department-scoped resources (e.g. department endpoints & department archive folders),
+        // never blocking login when the user account itself is active (`users.is_active = true`).
     }
 
     public function hasActiveDepartmentAccess(?User $user): bool
     {
-        try {
-            $this->assertHasActiveDepartmentAccess($user);
-
-            return true;
-        } catch (DepartmentDeactivatedException) {
-            return false;
-        }
+        return $user !== null && $user->exists && (bool) $user->is_active;
     }
 
     /**
-     * Blocks a multi-department non-super-admin user from accessing a specific department
+     * Blocks a non-super-admin user from accessing a specific department
      * in which they belong while that department (or their membership in it) is deactivated.
      *
      * @throws DepartmentDeactivatedException
