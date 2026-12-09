@@ -77,6 +77,13 @@ class FileRepositoryImplementation implements FileRepositoryInterface
             ->update(['storage_key' => $newStorageKey]);
     }
 
+    public function updateThumbnailKey(int $fileId, ?string $thumbnailKey): void
+    {
+        File::query()
+            ->whereKey($fileId)
+            ->update(['thumbnail_key' => $thumbnailKey]);
+    }
+
     public function paginate(FileFilterDTO $filter): LengthAwarePaginator
     {
         return File::query()

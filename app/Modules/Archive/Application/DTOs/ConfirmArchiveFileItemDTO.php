@@ -9,5 +9,6 @@ final readonly class ConfirmArchiveFileItemDTO
         public string $originalName,
         public ?string $mimeType = null,
         public ?int $size = null,
+        public ?string $thumbnailKey = null,
     ) {}
 }

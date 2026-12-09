@@ -72,6 +72,17 @@ class RelocateArchiveFolderOnS3Job implements ShouldQueue
 
                 $cloudStorage->moveObjectOnCloud($file->storage_key, $newStorageKey);
                 $fileRepository->updateStorageKey((int) $file->id, $newStorageKey);
+
+                if (
+                    $file->thumbnail_key !== null
+                    && str_starts_with($file->thumbnail_key, $oldPrefix)
+                ) {
+                    $thumbRelativeSuffix = substr($file->thumbnail_key, strlen($oldPrefix));
+                    $newThumbnailKey = $newPrefix.$thumbRelativeSuffix;
+
+                    $cloudStorage->moveObjectOnCloud($file->thumbnail_key, $newThumbnailKey);
+                    $fileRepository->updateThumbnailKey((int) $file->id, $newThumbnailKey);
+                }
             }
 
             $cloudStorage->deleteDirectoryOnCloud($this->oldS3Path);

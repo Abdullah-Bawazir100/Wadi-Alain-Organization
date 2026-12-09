@@ -1059,4 +1059,66 @@ class ArchiveApiTest extends TestCase
             'description' => 'تم تحديث اسم مجلد الأرشيف تلقائياً من (قسم العلاقات العامة) إلى (قسم الاتصال المؤسسي) تبعاً لتحديث اسم القسم.',
         ]);
     }
+
+    public function test_image_presign_issues_private_webp_thumbnail_and_relocates_it_when_folder_is_renamed(): void
+    {
+        Storage::fake('s3');
+        Storage::fake('local');
+        config(['filesystems.archive_root_folder' => 'wadi-alain-archive']);
+
+        $this->actingAsSuperAdmin();
+        $this->seed(ArchiveRootFolderSeeder::class);
+
+        $folderId = (int) $this->postJson('/api/v1/archive/folders', [
+            'name' => 'معرض الصور',
+        ])->assertCreated()->json('data.id');
+
+        $presignRes = $this->postJson('/api/v1/archive/files/presign', [
+            'folder_id' => $folderId,
+            'files' => [
+                ['original_name' => 'event-cover.jpg', 'mime_type' => 'image/jpeg', 'size' => 102400],
+                ['original_name' => 'report.pdf', 'mime_type' => 'application/pdf', 'size' => 20480],
+            ],
+        ])->assertOk();
+
+        $imageKey = (string) $presignRes->json('data.files.0.storage_key');
+        $thumbKey = (string) $presignRes->json('data.files.0.thumbnail.storage_key');
+        $pdfThumb = $presignRes->json('data.files.1.thumbnail');
+
+        $this->assertStringContainsString('/thumbnails/', $thumbKey);
+        $this->assertStringEndsWith('.webp', $thumbKey);
+        $this->assertSame('image/webp', $presignRes->json('data.files.0.thumbnail.headers.Content-Type'));
+        $this->assertNull($pdfThumb);
+
+        Storage::disk('s3')->put($imageKey, str_repeat('J', 400));
+        Storage::disk('s3')->put($thumbKey, str_repeat('W', 120));
+
+        $confirmRes = $this->postJson('/api/v1/archive/files/confirm', [
+            'folder_id' => $folderId,
+            'files' => [
+                [
+                    'storage_key' => $imageKey,
+                    'thumbnail_key' => $thumbKey,
+                    'original_name' => 'event-cover.jpg',
+                    'mime_type' => 'image/jpeg',
+                    'size' => 400,
+                ],
+            ],
+        ])->assertCreated();
+
+        $fileId = (int) $confirmRes->json('data.files.0.id');
+        $this->assertSame($thumbKey, $confirmRes->json('data.files.0.thumbnail_key'));
+
+        // Renaming the folder relocates BOTH original image and WebP thumbnail on S3
+        $this->patchJson("/api/v1/archive/folders/{$folderId}", [
+            'name' => 'صور الفعاليات',
+        ])->assertOk();
+
+        $relocated = File::findOrFail($fileId);
+        $this->assertStringStartsWith('wadi-alain-archive/صور-الفعاليات/', $relocated->storage_key);
+        $this->assertStringStartsWith('wadi-alain-archive/صور-الفعاليات/thumbnails/', (string) $relocated->thumbnail_key);
+        Storage::disk('s3')->assertExists($relocated->storage_key);
+        Storage::disk('s3')->assertExists((string) $relocated->thumbnail_key);
+        Storage::disk('s3')->assertMissing($thumbKey);
+    }
 }
