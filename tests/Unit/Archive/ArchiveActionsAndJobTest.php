@@ -9,19 +9,26 @@ use App\Models\User;
 use App\Modules\Archive\Application\Actions\ConfirmPresignedUploadsAction;
 use App\Modules\Archive\Application\Actions\CreateFolderAction;
 use App\Modules\Archive\Application\Actions\GeneratePresignedUploadUrlsAction;
+use App\Modules\Archive\Application\Actions\MoveFilesAction;
 use App\Modules\Archive\Application\Actions\MoveFolderAction;
+use App\Modules\Archive\Application\Actions\UpdateFileAction;
 use App\Modules\Archive\Application\Actions\UpdateFolderAction;
 use App\Modules\Archive\Application\DTOs\ConfirmArchiveFileItemDTO;
 use App\Modules\Archive\Application\DTOs\ConfirmArchiveUploadsDTO;
 use App\Modules\Archive\Application\DTOs\CreateFolderDTO;
+use App\Modules\Archive\Application\DTOs\MoveFilesDTO;
 use App\Modules\Archive\Application\DTOs\MoveFolderDTO;
 use App\Modules\Archive\Application\DTOs\PresignArchiveFileItemDTO;
 use App\Modules\Archive\Application\DTOs\PresignArchiveUploadsDTO;
+use App\Modules\Archive\Application\DTOs\UpdateFileDTO;
 use App\Modules\Archive\Application\DTOs\UpdateFolderDTO;
 use App\Modules\Archive\Domain\Contracts\ArchiveCloudStorageInterface;
 use App\Modules\Archive\Domain\Exceptions\ArchiveObjectNotUploadedException;
+use App\Modules\Archive\Domain\Exceptions\DuplicateFileNameException;
 use App\Modules\Archive\Domain\Exceptions\DuplicateFolderNameException;
 use App\Modules\Archive\Domain\Exceptions\InvalidArchiveStorageKeyException;
+use App\Modules\Archive\Domain\Exceptions\InvalidFileExtensionChangeException;
+use App\Modules\Archive\Domain\Exceptions\InvalidFileMoveTargetException;
 use App\Modules\Archive\Domain\Exceptions\InvalidFolderMoveTargetException;
 use App\Modules\Archive\Domain\Exceptions\ProtectedArchiveFolderException;
 use App\Modules\Archive\Domain\Exceptions\UnauthorizedDepartmentFolderAccessException;
@@ -520,7 +527,6 @@ class ArchiveActionsAndJobTest extends TestCase
         $folderRepo->shouldReceive('updateName')->once()->with($root, 'main-org-archive')->andReturn($renamedRoot);
         $folderRepo->shouldReceive('resolveAncestorChain')->once()->with($renamedRoot)->andReturn([['id' => 1, 'name' => 'main-org-archive']]);
         $cloudStorage->shouldReceive('buildFolderS3Path')->once()->with(['main-org-archive'])->andReturn('main-org-archive');
-        $fileRepo->shouldReceive('getUploadedFilesInFolders')->once()->with([1])->andReturn(collect());
         $cloudStorage->shouldReceive('isCloudConfigured')->once()->andReturn(false);
         $cache->shouldReceive('clear')->once();
         $logger->shouldReceive('record')->once();
@@ -590,5 +596,188 @@ class ArchiveActionsAndJobTest extends TestCase
         } catch (UnauthorizedDepartmentFolderAccessException $e) {
             $this->assertSame(403, $e->getCode());
         }
+    }
+
+    public function test_update_file_action_preserves_extension_rejects_duplicates_and_enforces_department_scope(): void
+    {
+        $ownFolder = new Folder;
+        $ownFolder->forceFill(['id' => 10, 'name' => 'العقود', 'parent_id' => 1, 'department_id' => 4]);
+
+        $otherDeptFolder = new Folder;
+        $otherDeptFolder->forceFill(['id' => 20, 'name' => 'المالية', 'parent_id' => 1, 'department_id' => 9]);
+
+        $file = new File;
+        $file->forceFill([
+            'id' => 50,
+            'original_name' => 'contract.pdf',
+            'extension' => 'pdf',
+            'status' => File::STATUS_UPLOADED,
+            'folder_id' => 10,
+        ]);
+        $file->setRelation('folder', $ownFolder);
+
+        $otherFile = new File;
+        $otherFile->forceFill([
+            'id' => 51,
+            'original_name' => 'budget.pdf',
+            'extension' => 'pdf',
+            'status' => File::STATUS_UPLOADED,
+            'folder_id' => 20,
+        ]);
+        $otherFile->setRelation('folder', $otherDeptFolder);
+
+        $actor = $this->departmentMember(3, [4]);
+
+        $fileRepo = Mockery::mock(FileRepositoryInterface::class);
+        $logger = Mockery::mock(ActivityLoggerInterface::class);
+        $cache = Mockery::mock(ResponseCacheInvalidatorInterface::class);
+
+        $action = new UpdateFileAction($fileRepo, $logger, $cache);
+
+        // 1. Other department file -> 403
+        $fileRepo->shouldReceive('findById')->once()->with(51)->andReturn($otherFile);
+        try {
+            $action->execute(new UpdateFileDTO(fileId: 51, originalName: 'new.pdf'), $actor);
+            $this->fail('Expected 403 for file in other department');
+        } catch (UnauthorizedDepartmentFolderAccessException $e) {
+            $this->assertSame(403, $e->getCode());
+        }
+
+        // 2. Changing extension -> 422
+        $fileRepo->shouldReceive('findById')->once()->with(50)->andReturn($file);
+        try {
+            $action->execute(new UpdateFileDTO(fileId: 50, originalName: 'contract.docx'), $actor);
+            $this->fail('Expected 422 when changing file extension');
+        } catch (InvalidFileExtensionChangeException $e) {
+            $this->assertSame(422, $e->getCode());
+        }
+
+        // 3. Preserves .pdf when extension is omitted + rejects duplicate in same folder -> 409
+        $fileRepo->shouldReceive('findById')->once()->with(50)->andReturn($file);
+        $fileRepo->shouldReceive('existsWithNameInFolder')->once()->with('existing.pdf', 10, 50)->andReturn(true);
+        try {
+            $action->execute(new UpdateFileDTO(fileId: 50, originalName: 'existing'), $actor);
+            $this->fail('Expected 409 on duplicate file name');
+        } catch (DuplicateFileNameException $e) {
+            $this->assertSame(409, $e->getCode());
+        }
+
+        // 4. Valid rename omitting extension -> appends .pdf automatically, clears cache, logs activity
+        $renamed = clone $file;
+        $renamed->forceFill(['original_name' => 'عقد 2026.pdf']);
+
+        $fileRepo->shouldReceive('findById')->once()->with(50)->andReturn($file);
+        $fileRepo->shouldReceive('existsWithNameInFolder')->once()->with('عقد 2026.pdf', 10, 50)->andReturn(false);
+        $fileRepo->shouldReceive('updateOriginalName')->once()->with($file, 'عقد 2026.pdf')->andReturn($renamed);
+        $cache->shouldReceive('clear')->once();
+        $logger->shouldReceive('record')->once()->with(Mockery::on(static fn (RecordActivityDTO $dto): bool => $dto->logName === 'archive' && $dto->event === 'updated'));
+
+        $result = $action->execute(new UpdateFileDTO(fileId: 50, originalName: 'عقد 2026'), $actor);
+        $this->assertSame('عقد 2026.pdf', $result->original_name);
+    }
+
+    public function test_move_files_action_relocates_objects_and_thumbnails_synchronously_and_validates_target(): void
+    {
+        $root = new Folder;
+        $root->forceFill(['id' => 1, 'name' => 'wadi-alain-archive', 'parent_id' => null, 'department_id' => null]);
+
+        $sourceFolder = new Folder;
+        $sourceFolder->forceFill(['id' => 10, 'name' => 'العقود', 'parent_id' => 1, 'department_id' => 4]);
+
+        $targetFolder = new Folder;
+        $targetFolder->forceFill(['id' => 11, 'name' => 'الأرشيف', 'parent_id' => 1, 'department_id' => 4]);
+
+        $otherDeptFolder = new Folder;
+        $otherDeptFolder->forceFill(['id' => 20, 'name' => 'المالية', 'parent_id' => 1, 'department_id' => 9]);
+
+        $imageFile = new File;
+        $imageFile->forceFill([
+            'id' => 60,
+            'original_name' => 'scan.jpg',
+            'extension' => 'jpg',
+            'status' => File::STATUS_UPLOADED,
+            'folder_id' => 10,
+            'storage_key' => 'wadi-alain-archive/العقود/uuid-1.jpg',
+            'thumbnail_key' => 'wadi-alain-archive/العقود/thumbnails/uuid-1.webp',
+        ]);
+        $imageFile->setRelation('folder', $sourceFolder);
+
+        $actor = $this->departmentMember(3, [4]);
+
+        $fileRepo = Mockery::mock(FileRepositoryInterface::class);
+        $folderRepo = Mockery::mock(FolderRepositoryInterface::class);
+        $cloudStorage = Mockery::mock(ArchiveCloudStorageInterface::class);
+        $logger = Mockery::mock(ActivityLoggerInterface::class);
+        $cache = Mockery::mock(ResponseCacheInvalidatorInterface::class);
+
+        $action = new MoveFilesAction($fileRepo, $folderRepo, $cloudStorage, $logger, $cache);
+
+        // 1. Forbidden target department -> 403
+        $cloudStorage->shouldReceive('rootFolder')->times(3)->andReturn('wadi-alain-archive');
+        $folderRepo->shouldReceive('findRootFolder')->times(3)->with('wadi-alain-archive')->andReturn($root);
+
+        $folderRepo->shouldReceive('findById')->once()->with(20)->andReturn($otherDeptFolder);
+        $fileRepo->shouldReceive('findById')->once()->with(60)->andReturn($imageFile);
+
+        try {
+            $action->execute(new MoveFilesDTO(fileIds: [60], targetFolderId: 20), $actor);
+            $this->fail('Expected 403 for unauthorized target folder');
+        } catch (UnauthorizedDepartmentFolderAccessException $e) {
+            $this->assertSame(403, $e->getCode());
+        }
+
+        // 2. Same folder -> 422
+        $folderRepo->shouldReceive('findById')->once()->with(10)->andReturn($sourceFolder);
+        $fileRepo->shouldReceive('findById')->once()->with(60)->andReturn($imageFile);
+
+        try {
+            $action->execute(new MoveFilesDTO(fileIds: [60], targetFolderId: 10), $actor);
+            $this->fail('Expected 422 when moving into same folder');
+        } catch (InvalidFileMoveTargetException $e) {
+            $this->assertSame(422, $e->getCode());
+        }
+
+        // 3. Valid move relocates both storage_key and thumbnail_key on S3 synchronously and updates DB
+        $movedFile = clone $imageFile;
+        $movedFile->forceFill([
+            'folder_id' => 11,
+            'storage_key' => 'wadi-alain-archive/الأرشيف/uuid-1.jpg',
+            'thumbnail_key' => 'wadi-alain-archive/الأرشيف/thumbnails/uuid-1.webp',
+        ]);
+
+        $folderRepo->shouldReceive('findById')->once()->with(11)->andReturn($targetFolder);
+        $fileRepo->shouldReceive('findById')->once()->with(60)->andReturn($imageFile);
+        $fileRepo->shouldReceive('existsWithNameInFolder')->once()->with('scan.jpg', 11, 60)->andReturn(false);
+        $folderRepo->shouldReceive('resolveAncestorChain')->once()->with($targetFolder)->andReturn([
+            ['id' => 1, 'name' => 'wadi-alain-archive'],
+            ['id' => 11, 'name' => 'الأرشيف'],
+        ]);
+        $cloudStorage->shouldReceive('isCloudConfigured')->once()->andReturn(true);
+        $cloudStorage->shouldReceive('ensureFolderOnCloud')->once()->with(['wadi-alain-archive', 'الأرشيف'])->andReturn('wadi-alain-archive/الأرشيف');
+        $cloudStorage->shouldReceive('generateThumbnailStorageKey')
+            ->once()
+            ->with('wadi-alain-archive/الأرشيف/uuid-1.jpg')
+            ->andReturn('wadi-alain-archive/الأرشيف/thumbnails/uuid-1.webp');
+        $cloudStorage->shouldReceive('moveObjectOnCloud')
+            ->once()
+            ->with('wadi-alain-archive/العقود/uuid-1.jpg', 'wadi-alain-archive/الأرشيف/uuid-1.jpg');
+        $cloudStorage->shouldReceive('moveObjectOnCloud')
+            ->once()
+            ->with('wadi-alain-archive/العقود/thumbnails/uuid-1.webp', 'wadi-alain-archive/الأرشيف/thumbnails/uuid-1.webp');
+        $fileRepo->shouldReceive('moveFile')
+            ->once()
+            ->with(
+                $imageFile,
+                11,
+                'wadi-alain-archive/الأرشيف/uuid-1.jpg',
+                'wadi-alain-archive/الأرشيف/thumbnails/uuid-1.webp',
+            )
+            ->andReturn($movedFile);
+        $cache->shouldReceive('clear')->once();
+        $logger->shouldReceive('record')->once();
+
+        $results = $action->execute(new MoveFilesDTO(fileIds: [60], targetFolderId: 11), $actor);
+        $this->assertCount(1, $results);
+        $this->assertSame('wadi-alain-archive/الأرشيف/uuid-1.jpg', $results->first()->storage_key);
     }
 }

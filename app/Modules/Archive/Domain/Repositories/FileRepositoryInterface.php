@@ -29,6 +29,17 @@ interface FileRepositoryInterface
 
     public function existsByStorageKey(string $storageKey): bool;
 
+    public function existsWithNameInFolder(string $originalName, int $folderId, ?int $excludeFileId = null): bool;
+
+    public function updateOriginalName(File $file, string $newName): File;
+
+    public function moveFile(
+        File $file,
+        int $newFolderId,
+        string $newStorageKey,
+        ?string $newThumbnailKey,
+    ): File;
+
     public function updateStatus(int $id, string $status): ?File;
 
     /**

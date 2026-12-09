@@ -45,6 +45,7 @@ enum SystemPermission: string
     case ARCHIVE_VIEW = 'archive.view';
     case ARCHIVE_CREATE_FOLDERS = 'archive.create-folders';
     case ARCHIVE_UPDATE_FOLDERS = 'archive.update-folders';
+    case ARCHIVE_UPDATE_FILES = 'archive.update-files';
     case ARCHIVE_UPLOAD_FILES = 'archive.upload-files';
 
     public const GUARD = 'sanctum';
@@ -86,6 +87,7 @@ enum SystemPermission: string
             self::ARCHIVE_VIEW,
             self::ARCHIVE_CREATE_FOLDERS,
             self::ARCHIVE_UPDATE_FOLDERS,
+            self::ARCHIVE_UPDATE_FILES,
             self::ARCHIVE_UPLOAD_FILES => 'archive',
         };
     }
@@ -127,6 +129,7 @@ enum SystemPermission: string
             self::ARCHIVE_VIEW => 'عرض الأرشيف والمجلدات والملفات',
             self::ARCHIVE_CREATE_FOLDERS => 'إنشاء مجلدات الأرشيف',
             self::ARCHIVE_UPDATE_FOLDERS => 'تعديل ونقل مجلدات الأرشيف',
+            self::ARCHIVE_UPDATE_FILES => 'تعديل ونقل ملفات الأرشيف',
             self::ARCHIVE_UPLOAD_FILES => 'رفع ملفات الأرشيف',
         };
     }

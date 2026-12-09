@@ -10,6 +10,7 @@ use App\Modules\Identity\Domain\Enums\SystemPermission;
 use Database\Seeders\AdminUserSeeder;
 use Database\Seeders\ArchiveRootFolderSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
 use Spatie\Activitylog\Models\Activity;
@@ -435,6 +436,7 @@ class ArchiveApiTest extends TestCase
     {
         Storage::fake('s3');
         Storage::fake('local');
+        Queue::fake();
         config(['filesystems.archive_root_folder' => 'wadi-alain-archive']);
 
         $this->actingAsSuperAdmin();
@@ -487,6 +489,27 @@ class ArchiveApiTest extends TestCase
         $this->assertStringStartsWith('wadi-alain-archive/قسم-الموارد-البشرية/لوائح-المؤسسة-العامة/إصدار-2026/', $oldStorageKey);
         Storage::disk('s3')->assertExists($oldStorageKey);
 
+        // Also upload an image with WebP thumbnail directly inside $mistakenFolderId so we verify full subtree + thumbnails move synchronously without Queue
+        $presignImg = $this->postJson('/api/v1/archive/files/presign', [
+            'folder_id' => $mistakenFolderId,
+            'original_name' => 'cover.jpg',
+            'mime_type' => 'image/jpeg',
+            'size' => 300,
+        ])->assertOk();
+        $mistakenImgKey = (string) $presignImg->json('data.files.0.storage_key');
+        $mistakenThumbKey = (string) $presignImg->json('data.files.0.thumbnail.storage_key');
+        Storage::disk('s3')->put($mistakenImgKey, str_repeat('J', 300));
+        Storage::disk('s3')->put($mistakenThumbKey, str_repeat('W', 100));
+
+        $mistakenImgId = (int) $this->postJson('/api/v1/archive/files/confirm', [
+            'folder_id' => $mistakenFolderId,
+            'storage_key' => $mistakenImgKey,
+            'thumbnail_key' => $mistakenThumbKey,
+            'original_name' => 'cover.jpg',
+            'mime_type' => 'image/jpeg',
+            'size' => 300,
+        ])->assertCreated()->json('data.files.0.id');
+
         // 4. Cannot move folder into itself or into its child subfolder (422)
         $this->patchJson("/api/v1/archive/folders/{$mistakenFolderId}/move", [
             'target_parent_id' => $nestedSubId,
@@ -510,11 +533,22 @@ class ArchiveApiTest extends TestCase
         $this->assertNull(Folder::findOrFail($mistakenFolderId)->department_id);
         $this->assertNull(Folder::findOrFail($nestedSubId)->department_id);
 
-        // File on S3 was relocated to new general path and old path was cleaned up!
+        // File + thumbnail + nested subfolder files on S3 were relocated synchronously (without Queue) and old paths cleaned up!
+        Queue::assertNothingPushed();
+
         $updatedFile = File::findOrFail($fileId);
         $this->assertStringStartsWith('wadi-alain-archive/لوائح-المؤسسة-العامة/إصدار-2026/', $updatedFile->storage_key);
         Storage::disk('s3')->assertExists($updatedFile->storage_key);
         Storage::disk('s3')->assertMissing($oldStorageKey);
+
+        $updatedImg = File::findOrFail($mistakenImgId);
+        $this->assertStringStartsWith('wadi-alain-archive/لوائح-المؤسسة-العامة/', $updatedImg->storage_key);
+        $this->assertStringStartsWith('wadi-alain-archive/لوائح-المؤسسة-العامة/thumbnails/', (string) $updatedImg->thumbnail_key);
+        Storage::disk('s3')->assertExists($updatedImg->storage_key);
+        Storage::disk('s3')->assertExists((string) $updatedImg->thumbnail_key);
+        Storage::disk('s3')->assertMissing($mistakenImgKey);
+        Storage::disk('s3')->assertMissing($mistakenThumbKey);
+        $this->assertContains('wadi-alain-archive/لوائح-المؤسسة-العامة/إصدار-2026', Storage::disk('s3')->allDirectories());
 
         // 6. Move into another General Folder -> department_id remains null
         $generalContainerId = (int) $this->postJson('/api/v1/archive/folders', [
@@ -1120,5 +1154,175 @@ class ArchiveApiTest extends TestCase
         Storage::disk('s3')->assertExists($relocated->storage_key);
         Storage::disk('s3')->assertExists((string) $relocated->thumbnail_key);
         Storage::disk('s3')->assertMissing($thumbKey);
+    }
+
+    public function test_update_and_move_single_and_multiple_files_syncs_s3_and_enforces_permissions_and_department_scope(): void
+    {
+        Storage::fake('s3');
+        config(['filesystems.archive_root_folder' => 'wadi-alain-archive']);
+
+        $superAdmin = $this->actingAsSuperAdmin();
+        $this->seed(ArchiveRootFolderSeeder::class);
+
+        $rootFolder = Folder::query()->whereNull('parent_id')->where('name', 'wadi-alain-archive')->firstOrFail();
+
+        $hrDeptId = (int) $this->postJson('/api/v1/departments', ['name' => 'قسم الموارد البشرية'])->assertCreated()->json('data.id');
+        $financeDeptId = (int) $this->postJson('/api/v1/departments', ['name' => 'قسم المالية'])->assertCreated()->json('data.id');
+
+        $hrMain = Folder::query()->where('department_id', $hrDeptId)->where('parent_id', $rootFolder->id)->firstOrFail();
+        $financeMain = Folder::query()->where('department_id', $financeDeptId)->where('parent_id', $rootFolder->id)->firstOrFail();
+
+        $hrSubId = (int) $this->postJson('/api/v1/archive/folders', ['name' => 'ملفات الموظفين', 'parent_id' => $hrMain->id])->assertCreated()->json('data.id');
+        $generalId = (int) $this->postJson('/api/v1/archive/folders', ['name' => 'الأرشيف العام'])->assertCreated()->json('data.id');
+
+        // Upload 2 PDFs and 1 image with companion WebP thumbnail inside HR
+        $pdfOne = $this->presignAndConfirmFile($hrMain->id, 'contract-a.pdf');
+        $pdfTwo = $this->presignAndConfirmFile($hrMain->id, 'contract-b.pdf');
+        $financePdf = $this->presignAndConfirmFile($financeMain->id, 'finance-ledger.pdf');
+
+        $presignImg = $this->postJson('/api/v1/archive/files/presign', [
+            'folder_id' => $hrMain->id,
+            'original_name' => 'employee-photo.jpg',
+            'mime_type' => 'image/jpeg',
+            'size' => 400,
+        ])->assertOk();
+        $imgKey = (string) $presignImg->json('data.files.0.storage_key');
+        $imgThumbKey = (string) $presignImg->json('data.files.0.thumbnail.storage_key');
+        Storage::disk('s3')->put($imgKey, str_repeat('I', 400));
+        Storage::disk('s3')->put($imgThumbKey, str_repeat('T', 120));
+
+        $confirmedImg = $this->postJson('/api/v1/archive/files/confirm', [
+            'folder_id' => $hrMain->id,
+            'storage_key' => $imgKey,
+            'thumbnail_key' => $imgThumbKey,
+            'original_name' => 'employee-photo.jpg',
+            'mime_type' => 'image/jpeg',
+            'size' => 400,
+        ])->assertCreated()->json('data.files.0');
+
+        $pdfOneId = (int) $pdfOne['id'];
+        $pdfTwoId = (int) $pdfTwo['id'];
+        $imgId = (int) $confirmedImg['id'];
+        $financePdfId = (int) $financePdf['id'];
+
+        // 1. Update file name preserves extension automatically & prevents extension tampering / duplicates
+        $this->patchJson("/api/v1/archive/files/{$pdfOneId}", ['original_name' => 'contract-a.docx'])
+            ->assertUnprocessable()
+            ->assertJsonPath('errors.code', 'INVALID_FILE_EXTENSION');
+
+        $this->patchJson("/api/v1/archive/files/{$pdfOneId}", ['original_name' => 'contract-b'])
+            ->assertStatus(409)
+            ->assertJsonPath('errors.code', 'DUPLICATE_FILE_NAME');
+
+        $this->patchJson("/api/v1/archive/files/{$pdfOneId}", ['original_name' => 'عقد الموظف الأول'])
+            ->assertOk()
+            ->assertJsonPath('message', 'تم تحديث الملف بنجاح.')
+            ->assertJsonPath('data.original_name', 'عقد الموظف الأول.pdf');
+
+        // 2. Single file move (via unified files/move endpoint) updates image + companion thumbnail on DB & S3 immediately
+        $moveImgRes = $this->patchJson('/api/v1/archive/files/move', [
+            'file_id' => $imgId,
+            'target_folder_id' => $hrSubId,
+        ])->assertOk()
+            ->assertJsonPath('message', 'تم نقل الملف بنجاح.')
+            ->assertJsonPath('data.moved_count', 1)
+            ->assertJsonPath('data.files.0.folder_id', $hrSubId);
+
+        $newImgKey = (string) $moveImgRes->json('data.files.0.storage_key');
+        $newThumbKey = (string) $moveImgRes->json('data.files.0.thumbnail_key');
+        $this->assertStringStartsWith('wadi-alain-archive/قسم-الموارد-البشرية/ملفات-الموظفين/', $newImgKey);
+        $this->assertStringStartsWith('wadi-alain-archive/قسم-الموارد-البشرية/ملفات-الموظفين/thumbnails/', $newThumbKey);
+        Storage::disk('s3')->assertExists($newImgKey);
+        Storage::disk('s3')->assertExists($newThumbKey);
+        Storage::disk('s3')->assertMissing($imgKey);
+        Storage::disk('s3')->assertMissing($imgThumbKey);
+
+        // 3. Employee without archive.update-files permission gets 403 FORBIDDEN even when holding archive.update-folders
+        $foldersOnlyUser = User::withoutEvents(fn () => User::factory()->create(['is_active' => true, 'must_change_password' => false]));
+        $foldersOnlyUser->departments()->attach($hrDeptId, ['is_active' => true]);
+        $foldersOnlyUser->givePermissionTo([
+            SystemPermission::ARCHIVE_VIEW->value,
+            SystemPermission::ARCHIVE_UPDATE_FOLDERS->value,
+        ]);
+
+        Sanctum::actingAs($foldersOnlyUser, ['*']);
+        $this->patchJson("/api/v1/archive/files/{$pdfOneId}", ['original_name' => 'تعديل بدون صلاحية'])
+            ->assertForbidden()
+            ->assertJsonPath('errors.code', 'FORBIDDEN');
+        $this->patchJson('/api/v1/archive/files/move', ['file_ids' => [$pdfOneId, $pdfTwoId], 'target_folder_id' => $hrSubId])
+            ->assertForbidden()
+            ->assertJsonPath('errors.code', 'FORBIDDEN');
+
+        // 4. HR Employee WITH archive.update-files permission
+        $hrFileEditor = User::withoutEvents(fn () => User::factory()->create(['is_active' => true, 'must_change_password' => false]));
+        $hrFileEditor->departments()->attach($hrDeptId, ['is_active' => true]);
+        $hrFileEditor->givePermissionTo([
+            SystemPermission::ARCHIVE_VIEW->value,
+            SystemPermission::ARCHIVE_UPDATE_FILES->value,
+        ]);
+
+        Sanctum::actingAs($hrFileEditor, ['*']);
+
+        // Blocked from updating/moving another department's file or moving HR file into Finance
+        $this->patchJson("/api/v1/archive/files/{$financePdfId}", ['original_name' => 'تعديل غير مصرح'])
+            ->assertForbidden()
+            ->assertJsonPath('errors.code', 'ARCHIVE_DEPARTMENT_FORBIDDEN');
+        $this->patchJson('/api/v1/archive/files/move', ['file_ids' => [$pdfOneId], 'target_folder_id' => $financeMain->id])
+            ->assertForbidden()
+            ->assertJsonPath('errors.code', 'ARCHIVE_DEPARTMENT_FORBIDDEN');
+        $this->patchJson('/api/v1/archive/files/move', ['file_ids' => [$pdfOneId, $pdfTwoId], 'target_folder_id' => $financeMain->id])
+            ->assertForbidden()
+            ->assertJsonPath('errors.code', 'ARCHIVE_DEPARTMENT_FORBIDDEN');
+
+        // ALLOWED to bulk-move multiple HR files to Root Folder (target_folder_id: null) -> becomes general files!
+        $bulkRootRes = $this->patchJson('/api/v1/archive/files/move', [
+            'file_ids' => [$pdfOneId, $pdfTwoId],
+            'target_folder_id' => null,
+        ])->assertOk()
+            ->assertJsonPath('data.moved_count', 2)
+            ->assertJsonPath('data.files.0.folder_id', $rootFolder->id)
+            ->assertJsonPath('data.files.1.folder_id', $rootFolder->id);
+
+        $rootPdfOneKey = (string) $bulkRootRes->json('data.files.0.storage_key');
+        $this->assertStringStartsWith('wadi-alain-archive/', $rootPdfOneKey);
+        $this->assertStringNotContainsString('قسم-الموارد-البشرية', $rootPdfOneKey);
+        Storage::disk('s3')->assertExists($rootPdfOneKey);
+        Storage::disk('s3')->assertMissing((string) $pdfOne['storage_key']);
+
+        // ALLOWED to rename and move General Folder files as non-super-admin
+        $this->patchJson('/api/v1/archive/files/move', [
+            'file_ids' => [$pdfOneId, $pdfTwoId],
+            'target_folder_id' => $generalId,
+        ])->assertOk()
+            ->assertJsonPath('data.moved_count', 2)
+            ->assertJsonPath('data.files.0.folder_id', $generalId);
+
+        $this->putJson("/api/v1/archive/files/{$pdfTwoId}", ['original_name' => 'نموذج عام معتمد'])
+            ->assertOk()
+            ->assertJsonPath('data.original_name', 'نموذج عام معتمد.pdf');
+
+        // 5. Super Admin CAN move General / HR files into ANY department (including Finance)
+        Sanctum::actingAs($superAdmin, ['*']);
+        $this->putJson('/api/v1/archive/files/move', [
+            'file_ids' => [$pdfOneId],
+            'target_folder_id' => $financeMain->id,
+        ])->assertOk()
+            ->assertJsonPath('data.moved_count', 1)
+            ->assertJsonPath('data.files.0.folder_id', $financeMain->id);
+
+        $movedToFinance = File::findOrFail($pdfOneId);
+        $this->assertStringStartsWith('wadi-alain-archive/قسم-المالية/', $movedToFinance->storage_key);
+        Storage::disk('s3')->assertExists($movedToFinance->storage_key);
+
+        // Moving back to a folder that already has the same filename is blocked with 409 DUPLICATE_FILE_NAME
+        $this->presignAndConfirmFile($generalId, 'نموذج عام معتمد.pdf');
+        $this->patchJson("/api/v1/archive/files/{$pdfOneId}", ['original_name' => 'contract-x.pdf'])->assertOk();
+        $this->presignAndConfirmFile($generalId, 'contract-x.pdf');
+        $this->patchJson('/api/v1/archive/files/move', [
+            'file_ids' => [$pdfOneId],
+            'target_folder_id' => $generalId,
+        ])
+            ->assertStatus(409)
+            ->assertJsonPath('errors.code', 'DUPLICATE_FILE_NAME');
     }
 }

@@ -2,6 +2,7 @@
 
 namespace App\Modules\Archive\Application\Jobs;
 
+use App\Modules\Archive\Application\Services\ArchiveFolderSubtreeRelocator;
 use App\Modules\Archive\Domain\Contracts\ArchiveCloudStorageInterface;
 use App\Modules\Archive\Domain\Repositories\FileRepositoryInterface;
 use App\Modules\Archive\Domain\Repositories\FolderRepositoryInterface;
@@ -42,51 +43,16 @@ class RelocateArchiveFolderOnS3Job implements ShouldQueue
         FileRepositoryInterface $fileRepository,
         ArchiveCloudStorageInterface $cloudStorage,
         ResponseCacheInvalidatorInterface $cacheInvalidator,
+        ArchiveFolderSubtreeRelocator $subtreeRelocator = new ArchiveFolderSubtreeRelocator,
     ): void {
-        if (! $cloudStorage->isCloudConfigured()) {
-            return;
-        }
-
-        foreach ($this->subtreeFolderIds as $subtreeFolderId) {
-            $subFolder = $folderRepository->findById($subtreeFolderId);
-
-            if ($subFolder !== null) {
-                $chain = $folderRepository->resolveAncestorChain($subFolder);
-                $cloudStorage->ensureFolderOnCloud(array_column($chain, 'name'));
-            }
-        }
-
-        $oldPrefix = rtrim($this->oldS3Path, '/').'/';
-        $newPrefix = rtrim($this->newS3Path, '/').'/';
-
-        if ($oldPrefix !== $newPrefix) {
-            $files = $fileRepository->getUploadedFilesInFolders($this->subtreeFolderIds);
-
-            foreach ($files as $file) {
-                if (! str_starts_with($file->storage_key, $oldPrefix)) {
-                    continue;
-                }
-
-                $relativeSuffix = substr($file->storage_key, strlen($oldPrefix));
-                $newStorageKey = $newPrefix.$relativeSuffix;
-
-                $cloudStorage->moveObjectOnCloud($file->storage_key, $newStorageKey);
-                $fileRepository->updateStorageKey((int) $file->id, $newStorageKey);
-
-                if (
-                    $file->thumbnail_key !== null
-                    && str_starts_with($file->thumbnail_key, $oldPrefix)
-                ) {
-                    $thumbRelativeSuffix = substr($file->thumbnail_key, strlen($oldPrefix));
-                    $newThumbnailKey = $newPrefix.$thumbRelativeSuffix;
-
-                    $cloudStorage->moveObjectOnCloud($file->thumbnail_key, $newThumbnailKey);
-                    $fileRepository->updateThumbnailKey((int) $file->id, $newThumbnailKey);
-                }
-            }
-
-            $cloudStorage->deleteDirectoryOnCloud($this->oldS3Path);
-        }
+        $subtreeRelocator->relocate(
+            folderRepository: $folderRepository,
+            fileRepository: $fileRepository,
+            cloudStorage: $cloudStorage,
+            oldS3Path: $this->oldS3Path,
+            newS3Path: $this->newS3Path,
+            subtreeFolderIds: $this->subtreeFolderIds,
+        );
 
         $cacheInvalidator->clear();
     }
