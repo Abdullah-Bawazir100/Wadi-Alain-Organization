@@ -1,0 +1,98 @@
+<?php
+
+namespace App\Modules\Archive\Application\Actions;
+
+use App\Models\User;
+use App\Modules\Archive\Application\DTOs\PresignArchiveUploadsDTO;
+use App\Modules\Archive\Domain\Contracts\ArchiveCloudStorageInterface;
+use App\Modules\Archive\Domain\Exceptions\ArchiveStorageException;
+use App\Modules\Archive\Domain\Exceptions\FolderNotFoundException;
+use App\Modules\Archive\Domain\Exceptions\UnauthorizedDepartmentFolderAccessException;
+use App\Modules\Archive\Domain\Repositories\FolderRepositoryInterface;
+use App\Modules\Archive\Domain\Services\ArchiveFolderAccessGuard;
+
+class GeneratePresignedUploadUrlsAction
+{
+    public function __construct(
+        private readonly FolderRepositoryInterface $folderRepository,
+        private readonly ArchiveCloudStorageInterface $cloudStorage,
+        private readonly ArchiveFolderAccessGuard $accessGuard = new ArchiveFolderAccessGuard,
+    ) {}
+
+    /**
+     * Validate folder & department access, ensure target directory exists on S3,
+     * and issue pre-signed PUT upload URLs without persisting database records yet.
+     *
+     * @return array{
+     *     folder_id: int,
+     *     s3_folder_path: string,
+     *     bucket: string,
+     *     files: list<array{
+     *         original_name: string,
+     *         extension: string|null,
+     *         mime_type: string|null,
+     *         bucket: string,
+     *         storage_key: string,
+     *         upload_url: string,
+     *         method: string,
+     *         headers: array<string, string>,
+     *         expires_in_seconds: int,
+     *         expires_at: string
+     *     }>
+     * }
+     *
+     * @throws FolderNotFoundException
+     * @throws UnauthorizedDepartmentFolderAccessException
+     * @throws ArchiveStorageException
+     */
+    public function execute(PresignArchiveUploadsDTO $dto, ?User $actor = null): array
+    {
+        $folder = $this->folderRepository->findById($dto->folderId);
+
+        if ($folder === null) {
+            throw new FolderNotFoundException;
+        }
+
+        $this->accessGuard->assertCanAccessFolder($actor, $folder);
+
+        $breadcrumbs = $this->folderRepository->resolveAncestorChain($folder);
+        $ancestorNames = array_column($breadcrumbs, 'name');
+        $s3FolderPath = $this->cloudStorage->ensureFolderOnCloud($ancestorNames);
+        $bucket = $this->cloudStorage->bucketName();
+
+        $presignedFiles = [];
+
+        foreach ($dto->files as $item) {
+            $extension = strtolower((string) pathinfo($item->originalName, PATHINFO_EXTENSION));
+            $cleanExtension = $extension !== '' ? $extension : null;
+            $cleanMime = $item->mimeType !== null && trim($item->mimeType) !== '' ? trim($item->mimeType) : null;
+
+            $storageKey = $this->cloudStorage->generateFileStorageKey(
+                ancestorNames: $ancestorNames,
+                extension: $cleanExtension,
+            );
+
+            $signed = $this->cloudStorage->temporaryUploadUrl($storageKey, $cleanMime);
+
+            $presignedFiles[] = [
+                'original_name' => $item->originalName,
+                'extension' => $cleanExtension,
+                'mime_type' => $cleanMime,
+                'bucket' => $bucket,
+                'storage_key' => $storageKey,
+                'upload_url' => $signed['url'],
+                'method' => 'PUT',
+                'headers' => $signed['headers'],
+                'expires_in_seconds' => $signed['expires_in_seconds'],
+                'expires_at' => $signed['expires_at'],
+            ];
+        }
+
+        return [
+            'folder_id' => (int) $folder->id,
+            's3_folder_path' => $s3FolderPath,
+            'bucket' => $bucket,
+            'files' => $presignedFiles,
+        ];
+    }
+}

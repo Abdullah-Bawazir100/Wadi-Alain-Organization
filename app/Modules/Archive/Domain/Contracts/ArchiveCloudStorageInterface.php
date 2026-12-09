@@ -3,7 +3,6 @@
 namespace App\Modules\Archive\Domain\Contracts;
 
 use App\Modules\Archive\Domain\Exceptions\ArchiveStorageException;
-use Illuminate\Http\UploadedFile;
 
 interface ArchiveCloudStorageInterface
 {
@@ -35,20 +34,27 @@ interface ArchiveCloudStorageInterface
     public function generateFileStorageKey(array $ancestorNames, ?string $extension = null): string;
 
     /**
-     * Store a temporary local copy of the uploaded file so a queued job can stream it safely after HTTP finishes.
+     * Generate a pre-signed PUT URL for uploading a file directly to AWS S3.
+     *
+     * @return array{
+     *     url: string,
+     *     headers: array<string, string>,
+     *     expires_in_seconds: int,
+     *     expires_at: string
+     * }
      *
      * @throws ArchiveStorageException
      */
-    public function stageUploadedFile(UploadedFile $file): string;
+    public function temporaryUploadUrl(string $storageKey, ?string $mimeType = null): array;
+
+    public function existsOnCloud(string $storageKey): bool;
 
     /**
-     * Stream a staged file onto AWS S3 at the target storage key.
-     *
      * @throws ArchiveStorageException
      */
-    public function uploadStagedFileToCloud(string $stagedPath, string $targetStorageKey, ?string $mimeType = null): void;
+    public function cloudObjectSize(string $storageKey): int;
 
-    public function deleteStagedFile(string $stagedPath): void;
+    public function cloudObjectMimeType(string $storageKey): ?string;
 
     /**
      * Relocate an object inside the cloud archive disk from old key to new key.

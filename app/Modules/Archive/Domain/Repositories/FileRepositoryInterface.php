@@ -26,6 +26,8 @@ interface FileRepositoryInterface
 
     public function findById(int $id): ?File;
 
+    public function existsByStorageKey(string $storageKey): bool;
+
     public function updateStatus(int $id, string $status): ?File;
 
     /**

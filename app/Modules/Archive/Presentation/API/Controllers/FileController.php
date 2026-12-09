@@ -4,13 +4,14 @@ namespace App\Modules\Archive\Presentation\API\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Modules\Archive\Application\Actions\ConfirmPresignedUploadsAction;
+use App\Modules\Archive\Application\Actions\GeneratePresignedUploadUrlsAction;
 use App\Modules\Archive\Application\Actions\GetFileDetailsAction;
 use App\Modules\Archive\Application\Actions\ListFilesAction;
-use App\Modules\Archive\Application\Actions\UploadFilesAction;
 use App\Modules\Archive\Application\DTOs\FileFilterDTO;
-use App\Modules\Archive\Application\DTOs\UploadArchiveFilesDTO;
+use App\Modules\Archive\Presentation\API\Requests\ConfirmUploadFilesRequest;
 use App\Modules\Archive\Presentation\API\Requests\ListFilesRequest;
-use App\Modules\Archive\Presentation\API\Requests\UploadFilesRequest;
+use App\Modules\Archive\Presentation\API\Requests\PresignUploadFilesRequest;
 use App\Modules\Archive\Presentation\API\Resources\FileResource;
 use App\Shared\Traits\ApiResponseTrait;
 use Illuminate\Http\JsonResponse;
@@ -21,7 +22,8 @@ class FileController extends Controller
     use ApiResponseTrait;
 
     public function __construct(
-        private readonly UploadFilesAction $uploadFilesAction,
+        private readonly GeneratePresignedUploadUrlsAction $generatePresignedUploadUrlsAction,
+        private readonly ConfirmPresignedUploadsAction $confirmPresignedUploadsAction,
         private readonly ListFilesAction $listFilesAction,
         private readonly GetFileDetailsAction $getFileDetailsAction,
     ) {}
@@ -40,17 +42,29 @@ class FileController extends Controller
         );
     }
 
-    public function store(UploadFilesRequest $request): JsonResponse
+    public function presign(PresignUploadFilesRequest $request): JsonResponse
     {
         /** @var User|null $actor */
         $actor = $request->user();
 
-        $dto = new UploadArchiveFilesDTO(
-            folderId: (int) $request->validated('folder_id'),
-            files: $request->uploadedFiles(),
-        );
+        $presigned = $this->generatePresignedUploadUrlsAction->execute($request->toDTO(), $actor);
+        $count = count($presigned['files']);
 
-        $files = $this->uploadFilesAction->execute($dto, $actor);
+        return $this->success(
+            data: $presigned,
+            message: $count === 1
+                ? 'تم إنشاء رابط الرفع المؤقت بنجاح.'
+                : 'تم إنشاء روابط الرفع المؤقتة بنجاح.',
+            statusCode: 200
+        );
+    }
+
+    public function confirm(ConfirmUploadFilesRequest $request): JsonResponse
+    {
+        /** @var User|null $actor */
+        $actor = $request->user();
+
+        $files = $this->confirmPresignedUploadsAction->execute($request->toDTO(), $actor);
 
         return $this->success(
             data: [
@@ -58,8 +72,8 @@ class FileController extends Controller
                 'files' => FileResource::collection($files),
             ],
             message: $files->count() === 1
-                ? 'تم استلام الملف وجدولة رفعه إلى الأرشيف بنجاح.'
-                : 'تم استلام الملفات وجدولة رفعها إلى الأرشيف بنجاح.',
+                ? 'تم حفظ بيانات الملف في الأرشيف بنجاح.'
+                : 'تم حفظ بيانات الملفات في الأرشيف بنجاح.',
             statusCode: 201
         );
     }

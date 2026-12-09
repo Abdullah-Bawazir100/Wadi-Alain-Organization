@@ -43,7 +43,12 @@ Route::prefix('archive')
             ->name('archive.files.show')
             ->middleware(['permission:'.SystemPermission::ARCHIVE_VIEW->value, CacheResponse::for(lifetime: 300)]);
 
-        Route::post('files', [FileController::class, 'store'])
-            ->name('archive.files.store')
+        Route::post('files/presign', [FileController::class, 'presign'])
+            ->name('archive.files.presign')
+            ->middleware(['permission:'.SystemPermission::ARCHIVE_UPLOAD_FILES->value, 'throttle:uploads']);
+
+        Route::post('files/confirm', [FileController::class, 'confirm'])
+            ->name('archive.files.confirm')
             ->middleware(['permission:'.SystemPermission::ARCHIVE_UPLOAD_FILES->value, 'throttle:uploads']);
     });
+

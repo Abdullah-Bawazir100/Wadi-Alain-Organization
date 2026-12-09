@@ -6,7 +6,6 @@ use App\Models\Folder;
 use App\Modules\Archive\Domain\Contracts\ArchiveCloudStorageInterface;
 use App\Modules\Archive\Domain\Exceptions\ArchiveStorageException;
 use Illuminate\Filesystem\FilesystemAdapter;
-use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -15,8 +14,6 @@ use Throwable;
 
 class S3ArchiveCloudStorage implements ArchiveCloudStorageInterface
 {
-    private const STAGING_DIRECTORY = 'archive-staging';
-
     public function rootFolder(): string
     {
         try {
@@ -143,87 +140,95 @@ class S3ArchiveCloudStorage implements ArchiveCloudStorageInterface
         return "{$folderPath}/{$filename}";
     }
 
-    public function stageUploadedFile(UploadedFile $file): string
+    public function temporaryUploadUrl(string $storageKey, ?string $mimeType = null): array
     {
-        $extension = strtolower($file->getClientOriginalExtension() ?: ($file->extension() ?? ''));
-        $fileName = $extension !== ''
-            ? Str::uuid()->toString().'.'.$extension
-            : Str::uuid()->toString();
+        $ttlMinutes = $this->uploadUrlTtlMinutes();
+        $expiresAt = now()->addMinutes($ttlMinutes);
+        $expiresInSeconds = $ttlMinutes * 60;
+        $cleanMime = $mimeType !== null && trim($mimeType) !== '' ? trim($mimeType) : null;
+        $options = $cleanMime !== null ? ['ContentType' => $cleanMime] : [];
 
         try {
-            $stored = $this->stagingDisk()->putFileAs(self::STAGING_DIRECTORY, $file, $fileName);
+            $disk = $this->archiveDisk();
 
-            if (! is_string($stored) || $stored === '') {
-                throw new ArchiveStorageException('تعذر تجهيز الملف المؤقت قبل رفعه إلى الأرشيف السحابي.');
+            if (! ($disk->getAdapter() instanceof AwsS3V3Adapter) && ! $disk->providesTemporaryUploadUrls()) {
+                // Allow Storage::fake('s3') (LocalFilesystemAdapter) in test suites to produce deterministic upload URLs
+                return [
+                    'url' => 'https://s3.fake.local/'.$this->bucketName().'/'.ltrim($storageKey, '/').'?X-Amz-Signature=fake',
+                    'headers' => $cleanMime !== null ? ['Content-Type' => $cleanMime] : [],
+                    'expires_in_seconds' => $expiresInSeconds,
+                    'expires_at' => $expiresAt->toISOString(),
+                ];
             }
 
-            return $stored;
+            /** @var array{url: string, headers: array<string, mixed>} $presigned */
+            $presigned = $disk->temporaryUploadUrl($storageKey, $expiresAt, $options);
+            $headers = $this->normalizeSignedHeaders((array) ($presigned['headers'] ?? []));
+
+            if ($cleanMime !== null && ! array_key_exists('Content-Type', $headers)) {
+                $headers['Content-Type'] = $cleanMime;
+            }
+
+            return [
+                'url' => (string) $presigned['url'],
+                'headers' => $headers,
+                'expires_in_seconds' => $expiresInSeconds,
+                'expires_at' => $expiresAt->toISOString(),
+            ];
         } catch (ArchiveStorageException $exception) {
             throw $exception;
         } catch (Throwable $exception) {
-            Log::error('Failed to stage archive uploaded file.', [
+            Log::error('Failed to generate pre-signed upload URL on S3.', [
+                'storage_key' => $storageKey,
                 'error' => $exception->getMessage(),
             ]);
 
             throw new ArchiveStorageException(
-                message: 'تعذر تجهيز الملف المؤقت قبل رفعه إلى الأرشيف السحابي.',
+                message: 'تعذر إنشاء رابط الرفع المؤقت إلى AWS S3.',
                 previous: $exception,
             );
         }
     }
 
-    public function uploadStagedFileToCloud(string $stagedPath, string $targetStorageKey, ?string $mimeType = null): void
+    public function existsOnCloud(string $storageKey): bool
     {
-        $stream = null;
-
         try {
-            $stagingDisk = $this->stagingDisk();
-
-            if (! $stagingDisk->exists($stagedPath)) {
-                throw new ArchiveStorageException('الملف المؤقت المجهز للرفع غير موجود.');
-            }
-
-            $stream = $stagingDisk->readStream($stagedPath);
-
-            if (! is_resource($stream)) {
-                throw new ArchiveStorageException('تعذر فتح دفق قراءة الملف المؤقت لرفعه إلى AWS S3.');
-            }
-
-            $options = array_filter([
-                'ContentType' => $mimeType,
-            ], static fn (?string $val): bool => $val !== null && $val !== '');
-
-            $this->archiveDisk()->getDriver()->writeStream($targetStorageKey, $stream, $options);
-        } catch (ArchiveStorageException $exception) {
-            throw $exception;
+            return $this->archiveDisk()->exists($storageKey);
         } catch (Throwable $exception) {
-            Log::error('Failed to stream staged archive file to S3.', [
-                'staged_path' => $stagedPath,
-                'target_storage_key' => $targetStorageKey,
+            Log::error('Failed to verify archive object existence on S3.', [
+                'storage_key' => $storageKey,
                 'error' => $exception->getMessage(),
             ]);
 
             throw new ArchiveStorageException(previous: $exception);
-        } finally {
-            if (is_resource($stream)) {
-                fclose($stream);
-            }
         }
     }
 
-    public function deleteStagedFile(string $stagedPath): void
+    public function cloudObjectSize(string $storageKey): int
     {
         try {
-            $stagingDisk = $this->stagingDisk();
-
-            if ($stagingDisk->exists($stagedPath)) {
-                $stagingDisk->delete($stagedPath);
-            }
+            return (int) $this->archiveDisk()->size($storageKey);
         } catch (Throwable $exception) {
-            Log::warning('Failed to clean up staged archive file.', [
-                'staged_path' => $stagedPath,
+            Log::error('Failed to read archive object size on S3.', [
+                'storage_key' => $storageKey,
                 'error' => $exception->getMessage(),
             ]);
+
+            throw new ArchiveStorageException(
+                message: 'تعذر التحقق من حجم الملف على AWS S3.',
+                previous: $exception,
+            );
+        }
+    }
+
+    public function cloudObjectMimeType(string $storageKey): ?string
+    {
+        try {
+            $mime = $this->archiveDisk()->mimeType($storageKey);
+
+            return is_string($mime) && trim($mime) !== '' ? trim($mime) : null;
+        } catch (Throwable) {
+            return null;
         }
     }
 
@@ -331,19 +336,45 @@ class S3ArchiveCloudStorage implements ArchiveCloudStorageInterface
         return $disk;
     }
 
-    private function stagingDisk(): FilesystemAdapter
-    {
-        $diskName = (string) config('filesystems.archive_staging_disk', 'local');
-
-        /** @var FilesystemAdapter $disk */
-        $disk = Storage::disk($diskName);
-
-        return $disk;
-    }
-
     private function signedUrlTtlMinutes(): int
     {
         return max(1, (int) config('filesystems.archive_signed_url_ttl_minutes', 30));
+    }
+
+    private function uploadUrlTtlMinutes(): int
+    {
+        return max(1, (int) config('filesystems.archive_upload_url_ttl_minutes', 15));
+    }
+
+    /**
+     * Strip unsafe browser headers like `Host` and flatten header arrays into strings.
+     *
+     * @param  array<string, mixed>  $rawHeaders
+     * @return array<string, string>
+     */
+    private function normalizeSignedHeaders(array $rawHeaders): array
+    {
+        $normalized = [];
+
+        foreach ($rawHeaders as $name => $value) {
+            if (! is_string($name) || strtolower($name) === 'host') {
+                continue;
+            }
+
+            $canonicalName = strtolower($name) === 'content-type' ? 'Content-Type' : $name;
+
+            if (is_array($value)) {
+                $first = reset($value);
+
+                if (is_string($first) && $first !== '') {
+                    $normalized[$canonicalName] = $first;
+                }
+            } elseif (is_string($value) && $value !== '') {
+                $normalized[$canonicalName] = $value;
+            }
+        }
+
+        return $normalized;
     }
 
     private function sanitizeSegment(string $segment): string

@@ -1,0 +1,203 @@
+<?php
+
+namespace App\Modules\Archive\Application\Actions;
+
+use App\Models\File;
+use App\Models\User;
+use App\Modules\Archive\Application\DTOs\ConfirmArchiveFileItemDTO;
+use App\Modules\Archive\Application\DTOs\ConfirmArchiveUploadsDTO;
+use App\Modules\Archive\Domain\Contracts\ArchiveCloudStorageInterface;
+use App\Modules\Archive\Domain\Exceptions\ArchiveObjectNotUploadedException;
+use App\Modules\Archive\Domain\Exceptions\ArchiveStorageException;
+use App\Modules\Archive\Domain\Exceptions\DuplicateArchiveStorageKeyException;
+use App\Modules\Archive\Domain\Exceptions\FolderNotFoundException;
+use App\Modules\Archive\Domain\Exceptions\InvalidArchiveStorageKeyException;
+use App\Modules\Archive\Domain\Exceptions\UnauthorizedDepartmentFolderAccessException;
+use App\Modules\Archive\Domain\Repositories\FileRepositoryInterface;
+use App\Modules\Archive\Domain\Repositories\FolderRepositoryInterface;
+use App\Modules\Archive\Domain\Services\ArchiveFolderAccessGuard;
+use App\Shared\ActivityLog\Contracts\ActivityLoggerInterface;
+use App\Shared\ActivityLog\DTOs\RecordActivityDTO;
+use App\Shared\ActivityLog\Enums\ActivityEvent;
+use App\Shared\Cache\Contracts\ResponseCacheInvalidatorInterface;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+
+class ConfirmPresignedUploadsAction
+{
+    private const MAX_FILE_SIZE_BYTES = 52428800; // 50 MB
+
+    public function __construct(
+        private readonly FolderRepositoryInterface $folderRepository,
+        private readonly FileRepositoryInterface $fileRepository,
+        private readonly ArchiveCloudStorageInterface $cloudStorage,
+        private readonly ActivityLoggerInterface $activityLogger,
+        private readonly ResponseCacheInvalidatorInterface $cacheInvalidator,
+        private readonly ArchiveFolderAccessGuard $accessGuard = new ArchiveFolderAccessGuard,
+    ) {}
+
+    /**
+     * Verify each uploaded object on AWS S3 (prefix ownership, existence, actual size)
+     * before persisting the archive file records in the database.
+     *
+     * @return Collection<int, File>
+     *
+     * @throws FolderNotFoundException
+     * @throws UnauthorizedDepartmentFolderAccessException
+     * @throws InvalidArchiveStorageKeyException
+     * @throws DuplicateArchiveStorageKeyException
+     * @throws ArchiveObjectNotUploadedException
+     * @throws ArchiveStorageException
+     */
+    public function execute(ConfirmArchiveUploadsDTO $dto, ?User $actor = null): Collection
+    {
+        $folder = $this->folderRepository->findById($dto->folderId);
+
+        if ($folder === null) {
+            throw new FolderNotFoundException;
+        }
+
+        $this->accessGuard->assertCanAccessFolder($actor, $folder);
+
+        $breadcrumbs = $this->folderRepository->resolveAncestorChain($folder);
+        $expectedPrefix = rtrim($this->cloudStorage->buildFolderS3Path(array_column($breadcrumbs, 'name')), '/').'/';
+        $bucket = $this->cloudStorage->bucketName();
+
+        $validatedPayloads = $this->verifyAllItems($dto->files, $expectedPrefix);
+
+        $persist = function () use ($validatedPayloads, $bucket, $folder, $actor): Collection {
+            $savedFiles = collect();
+
+            foreach ($validatedPayloads as $payload) {
+                $created = $this->fileRepository->create([
+                    'original_name' => $payload['original_name'],
+                    'storage_key' => $payload['storage_key'],
+                    'bucket' => $bucket,
+                    'mime_type' => $payload['mime_type'],
+                    'extension' => $payload['extension'],
+                    'status' => File::STATUS_UPLOADED,
+                    'size' => $payload['size'],
+                    'folder_id' => (int) $folder->id,
+                    'uploaded_by' => $actor?->id,
+                ]);
+
+                $savedFiles->push($this->fileRepository->findById((int) $created->id) ?? $created);
+            }
+
+            return $savedFiles;
+        };
+
+        $createdFiles = (function_exists('app') && app()->bound('db'))
+            ? DB::transaction($persist)
+            : $persist();
+
+        $this->cacheInvalidator->clear();
+
+        foreach ($createdFiles as $file) {
+            $this->activityLogger->record(new RecordActivityDTO(
+                logName: 'archive',
+                event: ActivityEvent::ARCHIVED->value,
+                description: "تمت أرشفة الملف ({$file->original_name}).",
+                subject: $file,
+                causer: $actor,
+                properties: [
+                    'file_id' => $file->id,
+                    'folder_id' => $file->folder_id,
+                    'storage_key' => $file->storage_key,
+                    'bucket' => $file->bucket,
+                    'size' => $file->size,
+                    'mime_type' => $file->mime_type,
+                ],
+            ));
+        }
+
+        return $createdFiles;
+    }
+
+    /**
+     * @param  list<ConfirmArchiveFileItemDTO>  $items
+     * @return list<array{
+     *     original_name: string,
+     *     storage_key: string,
+     *     extension: string|null,
+     *     mime_type: string|null,
+     *     size: int
+     * }>
+     */
+    private function verifyAllItems(array $items, string $expectedPrefix): array
+    {
+        $seenKeys = [];
+        $verified = [];
+
+        foreach ($items as $item) {
+            $storageKey = ltrim(trim($item->storageKey), '/');
+
+            $this->assertValidStorageKey($storageKey, $expectedPrefix, $seenKeys);
+            $seenKeys[$storageKey] = true;
+
+            if ($this->fileRepository->existsByStorageKey($storageKey)) {
+                throw new DuplicateArchiveStorageKeyException;
+            }
+
+            if (! $this->cloudStorage->existsOnCloud($storageKey)) {
+                throw new ArchiveObjectNotUploadedException(
+                    "الملف ({$item->originalName}) غير موجود على AWS S3 أو لم يكتمل رفعه بعد."
+                );
+            }
+
+            $actualSize = $this->cloudStorage->cloudObjectSize($storageKey);
+
+            if ($actualSize <= 0) {
+                throw new ArchiveObjectNotUploadedException(
+                    "حجم الملف ({$item->originalName}) على AWS S3 غير صالح."
+                );
+            }
+
+            if ($actualSize > self::MAX_FILE_SIZE_BYTES) {
+                throw new ArchiveObjectNotUploadedException(
+                    "حجم الملف ({$item->originalName}) على AWS S3 يتجاوز الحد الأقصى المسموح (50 ميجابايت)."
+                );
+            }
+
+            $cleanExt = strtolower((string) pathinfo($item->originalName, PATHINFO_EXTENSION));
+            $mimeType = ($item->mimeType !== null && trim($item->mimeType) !== '')
+                ? trim($item->mimeType)
+                : $this->cloudStorage->cloudObjectMimeType($storageKey);
+
+            $verified[] = [
+                'original_name' => $item->originalName,
+                'storage_key' => $storageKey,
+                'extension' => $cleanExt !== '' ? $cleanExt : null,
+                'mime_type' => $mimeType,
+                'size' => $actualSize,
+            ];
+        }
+
+        return $verified;
+    }
+
+    /**
+     * @param  array<string, true>  $seenKeys
+     */
+    private function assertValidStorageKey(string $storageKey, string $expectedPrefix, array $seenKeys): void
+    {
+        if (
+            $storageKey === ''
+            || str_contains($storageKey, '\\')
+            || str_contains($storageKey, '..')
+            || ! str_starts_with($storageKey, $expectedPrefix)
+        ) {
+            throw new InvalidArchiveStorageKeyException;
+        }
+
+        $relativeObject = substr($storageKey, strlen($expectedPrefix));
+
+        if ($relativeObject === '' || str_contains($relativeObject, '/')) {
+            throw new InvalidArchiveStorageKeyException;
+        }
+
+        if (isset($seenKeys[$storageKey])) {
+            throw new DuplicateArchiveStorageKeyException('لا يمكن إرسال نفس مفتاح التخزين storage_key أكثر من مرة في نفس الطلب.');
+        }
+    }
+}

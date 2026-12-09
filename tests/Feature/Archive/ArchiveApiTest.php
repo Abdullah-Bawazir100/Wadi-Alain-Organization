@@ -6,13 +6,10 @@ use App\Models\Department;
 use App\Models\File;
 use App\Models\Folder;
 use App\Models\User;
-use App\Modules\Archive\Application\Jobs\UploadArchiveFileToS3Job;
 use App\Modules\Identity\Domain\Enums\SystemPermission;
 use Database\Seeders\AdminUserSeeder;
 use Database\Seeders\ArchiveRootFolderSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
 use Spatie\Activitylog\Models\Activity;
@@ -223,50 +220,106 @@ class ArchiveApiTest extends TestCase
             ->assertJsonPath('data.breadcrumbs.2.name', 'عقود 2026');
     }
 
-    public function test_upload_files_dispatches_queue_jobs_for_single_or_multiple_files_in_files_field(): void
+    /**
+     * Simulate the two-step Pre-Signed URL upload workflow (presign -> direct S3 PUT -> confirm).
+     *
+     * @return array<string, mixed>
+     */
+    private function presignAndConfirmFile(
+        int $folderId,
+        string $originalName,
+        string $mimeType = 'application/pdf',
+        string $content = 'dummy-archive-file-content',
+    ): array {
+        $presignRes = $this->postJson('/api/v1/archive/files/presign', [
+            'folder_id' => $folderId,
+            'original_name' => $originalName,
+            'mime_type' => $mimeType,
+            'size' => strlen($content),
+        ])->assertOk();
+
+        $storageKey = (string) $presignRes->json('data.files.0.storage_key');
+
+        Storage::disk('s3')->put($storageKey, $content);
+
+        return $this->postJson('/api/v1/archive/files/confirm', [
+            'folder_id' => $folderId,
+            'storage_key' => $storageKey,
+            'original_name' => $originalName,
+            'mime_type' => $mimeType,
+            'size' => strlen($content),
+        ])->assertCreated()->json('data.files.0');
+    }
+
+    public function test_old_server_upload_endpoint_is_removed_and_presign_issues_urls_without_saving_db_rows(): void
     {
         Storage::fake('s3');
-        Storage::fake('local');
-        Queue::fake();
+        config(['filesystems.archive_root_folder' => 'wadi-alain-archive']);
 
         $this->actingAsSuperAdmin();
+        $this->seed(ArchiveRootFolderSeeder::class);
+
+        $rootFolder = Folder::query()->whereNull('parent_id')->where('name', 'wadi-alain-archive')->firstOrFail();
 
         $folder = Folder::query()->create([
             'name' => 'المراسلات الرسمية',
+            'parent_id' => $rootFolder->id,
         ]);
 
-        // 1. Single file passed directly under `files` (non-array UploadedFile)
-        $singleResponse = $this->post('/api/v1/archive/files', [
+        // Legacy POST /api/v1/archive/files route has been removed
+        $this->postJson('/api/v1/archive/files', [
             'folder_id' => $folder->id,
-            'files' => UploadedFile::fake()->create('official-letter.pdf', 150, 'application/pdf'),
-        ], ['Accept' => 'application/json']);
+        ])->assertStatus(405);
 
-        $singleResponse->assertCreated()
-            ->assertJsonPath('data.uploaded_count', 1)
+        // 1. Single file presign (flat fields)
+        $singleResponse = $this->postJson('/api/v1/archive/files/presign', [
+            'folder_id' => $folder->id,
+            'original_name' => 'official-letter.pdf',
+            'mime_type' => 'application/pdf',
+            'size' => 1500,
+        ]);
+
+        $singleResponse->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.folder_id', $folder->id)
             ->assertJsonPath('data.files.0.original_name', 'official-letter.pdf')
-            ->assertJsonPath('data.files.0.status', File::STATUS_PENDING);
+            ->assertJsonPath('data.files.0.method', 'PUT')
+            ->assertJsonPath('data.files.0.headers.Content-Type', 'application/pdf');
 
-        Queue::assertPushed(UploadArchiveFileToS3Job::class, 1);
+        $this->assertStringStartsWith(
+            'wadi-alain-archive/المراسلات-الرسمية/',
+            (string) $singleResponse->json('data.files.0.storage_key')
+        );
+        $this->assertNotEmpty($singleResponse->json('data.files.0.upload_url'));
+        $this->assertSame(0, File::query()->count());
 
-        // 2. Multiple files passed as array under `files`
-        $multiResponse = $this->post('/api/v1/archive/files', [
+        // 2. Multi-file presign (`files` array) -> still no DB rows until confirm endpoint is called
+        $multiResponse = $this->postJson('/api/v1/archive/files/presign', [
             'folder_id' => $folder->id,
             'files' => [
-                UploadedFile::fake()->create('attachment-1.pdf', 200, 'application/pdf'),
-                UploadedFile::fake()->image('scan-2.png', 400, 400),
+                ['original_name' => 'attachment-1.pdf', 'mime_type' => 'application/pdf', 'size' => 2048],
+                ['original_name' => 'scan-2.png', 'mime_type' => 'image/png', 'size' => 4096],
             ],
-        ], ['Accept' => 'application/json']);
+        ]);
 
-        $multiResponse->assertCreated()
-            ->assertJsonPath('data.uploaded_count', 2);
+        $multiResponse->assertOk()
+            ->assertJsonCount(2, 'data.files');
+        $this->assertSame(0, File::query()->count());
 
-        Queue::assertPushed(UploadArchiveFileToS3Job::class, 3);
+        // 3. Multi-file presign also accepts JSON string `files` submitted via form-data
+        $this->post('/api/v1/archive/files/presign', [
+            'folder_id' => $folder->id,
+            'files' => json_encode([
+                ['original_name' => 'form-item-1.pdf', 'mime_type' => 'application/pdf'],
+            ], JSON_UNESCAPED_UNICODE),
+        ], ['Accept' => 'application/json'])
+            ->assertOk()
+            ->assertJsonPath('data.files.0.original_name', 'form-item-1.pdf');
     }
 
-    public function test_queued_upload_streams_to_s3_cleans_staging_updates_status_and_supports_listing_and_failure(): void
+    public function test_presigned_upload_confirm_verifies_s3_saves_records_and_supports_listing_and_security_guards(): void
     {
         Storage::fake('s3');
-        Storage::fake('local');
         config(['filesystems.archive_root_folder' => 'org-root-archive']);
 
         $admin = $this->actingAsSuperAdmin();
@@ -282,36 +335,72 @@ class ArchiveApiTest extends TestCase
             'parent_id' => $parentId,
         ])->assertCreated()->json('data.id');
 
-        // Reject blocked executable file extension (.php)
-        $this->post('/api/v1/archive/files', [
+        // Reject blocked executable file extension (.php) at presign & confirm
+        $this->postJson('/api/v1/archive/files/presign', [
             'folder_id' => $childId,
-            'files' => UploadedFile::fake()->create('malicious.php', 10, 'application/x-httpd-php'),
-        ], ['Accept' => 'application/json'])
-            ->assertUnprocessable()
-            ->assertJsonValidationErrors(['files.0']);
+            'original_name' => 'malicious.php',
+            'mime_type' => 'application/x-httpd-php',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors(['files.0.original_name']);
 
-        // Upload 2 valid files -> with sync queue in tests, job executes, streams to S3, marks uploaded, cleans staging
-        $uploadRes = $this->post('/api/v1/archive/files', [
+        // 1. Request pre-signed upload URLs for 2 valid files
+        $presignRes = $this->postJson('/api/v1/archive/files/presign', [
             'folder_id' => $childId,
             'files' => [
-                UploadedFile::fake()->create('budget-2026.pdf', 240, 'application/pdf'),
-                UploadedFile::fake()->image('receipt.jpg', 300, 300),
+                ['original_name' => 'budget-2026.pdf', 'mime_type' => 'application/pdf', 'size' => 240],
+                ['original_name' => 'receipt.jpg', 'mime_type' => 'image/jpeg', 'size' => 300],
             ],
-        ], ['Accept' => 'application/json']);
+        ])->assertOk();
 
-        $uploadRes->assertCreated()
-            ->assertJsonPath('data.uploaded_count', 2)
-            ->assertJsonPath('data.files.0.status', File::STATUS_UPLOADED)
-            ->assertJsonPath('data.files.1.status', File::STATUS_UPLOADED);
-
-        $firstFileId = (int) $uploadRes->json('data.files.0.id');
-        $firstKey = (string) $uploadRes->json('data.files.0.storage_key');
+        $firstKey = (string) $presignRes->json('data.files.0.storage_key');
+        $secondKey = (string) $presignRes->json('data.files.1.storage_key');
 
         $this->assertStringStartsWith('org-root-archive/الميزانيات/الربع-الأول/', $firstKey);
-        Storage::disk('s3')->assertExists($firstKey);
 
-        // Local staging directory is completely cleaned up after job finishes
-        $this->assertSame([], Storage::disk('local')->files('archive-staging'));
+        // Confirm fails with 422 if files were NOT uploaded to S3 yet
+        $this->postJson('/api/v1/archive/files/confirm', [
+            'folder_id' => $childId,
+            'files' => [
+                ['storage_key' => $firstKey, 'original_name' => 'budget-2026.pdf', 'mime_type' => 'application/pdf'],
+            ],
+        ])->assertUnprocessable()
+            ->assertJsonPath('errors.code', 'ARCHIVE_OBJECT_NOT_UPLOADED');
+
+        // Confirm rejects storage_key belonging to another folder path
+        $this->postJson('/api/v1/archive/files/confirm', [
+            'folder_id' => $parentId,
+            'storage_key' => $firstKey,
+            'original_name' => 'budget-2026.pdf',
+        ])->assertUnprocessable()
+            ->assertJsonPath('errors.code', 'INVALID_ARCHIVE_STORAGE_KEY');
+
+        // 2. Client uploads directly to AWS S3 using the signed keys, then calls confirm endpoint
+        Storage::disk('s3')->put($firstKey, str_repeat('A', 240));
+        Storage::disk('s3')->put($secondKey, str_repeat('B', 300));
+
+        $confirmRes = $this->postJson('/api/v1/archive/files/confirm', [
+            'folder_id' => $childId,
+            'files' => [
+                ['storage_key' => $firstKey, 'original_name' => 'budget-2026.pdf', 'mime_type' => 'application/pdf', 'size' => 999999],
+                ['storage_key' => $secondKey, 'original_name' => 'receipt.jpg', 'mime_type' => 'image/jpeg', 'size' => 300],
+            ],
+        ]);
+
+        $confirmRes->assertCreated()
+            ->assertJsonPath('data.uploaded_count', 2)
+            ->assertJsonPath('data.files.0.status', File::STATUS_UPLOADED)
+            ->assertJsonPath('data.files.0.size_bytes', 240)
+            ->assertJsonPath('data.files.1.status', File::STATUS_UPLOADED);
+
+        $firstFileId = (int) $confirmRes->json('data.files.0.id');
+
+        // Re-confirming the exact same storage_key is rejected as duplicate (409)
+        $this->postJson('/api/v1/archive/files/confirm', [
+            'folder_id' => $childId,
+            'storage_key' => $firstKey,
+            'original_name' => 'budget-2026.pdf',
+        ])->assertStatus(409)
+            ->assertJsonPath('errors.code', 'DUPLICATE_ARCHIVE_STORAGE_KEY');
 
         // List & filter files
         $this->getJson("/api/v1/archive/files?folder_id={$childId}&extension=pdf")
@@ -327,7 +416,7 @@ class ArchiveApiTest extends TestCase
             ->assertJsonPath('data.original_name', 'budget-2026.pdf')
             ->assertJsonPath('data.status', File::STATUS_UPLOADED);
 
-        // Folder show endpoint now lists the 2 uploaded files inside it
+        // Folder show endpoint lists the 2 uploaded files inside it
         $this->getJson("/api/v1/archive/folders/{$childId}")
             ->assertOk()
             ->assertJsonCount(2, 'data.files');
@@ -340,24 +429,6 @@ class ArchiveApiTest extends TestCase
                 ->where('subject_id', $firstFileId)
                 ->exists()
         );
-
-        // Simulate permanent job failure -> marks file status = failed & cleans staging file
-        Storage::disk('local')->put('archive-staging/fail-test.pdf', 'content');
-        $failedCandidate = File::query()->create([
-            'original_name' => 'broken.pdf',
-            'storage_key' => 'org-root-archive/broken.pdf',
-            'bucket' => 's3',
-            'status' => File::STATUS_UPLOADING,
-            'size' => 7,
-            'folder_id' => $childId,
-            'uploaded_by' => $admin->id,
-        ]);
-
-        $job = new UploadArchiveFileToS3Job($failedCandidate->id, 'archive-staging/fail-test.pdf');
-        $job->failed(new \RuntimeException('Simulated S3 outage'));
-
-        $this->assertSame(File::STATUS_FAILED, $failedCandidate->fresh()->status);
-        Storage::disk('local')->assertMissing('archive-staging/fail-test.pdf');
     }
 
     public function test_move_folder_protects_root_and_department_folders_resets_department_id_and_relocates_s3_files(): void
@@ -409,13 +480,10 @@ class ArchiveApiTest extends TestCase
             ->assertJsonPath('data.department_id', $hrDeptId)
             ->json('data.id');
 
-        $uploadRes = $this->post('/api/v1/archive/files', [
-            'folder_id' => $nestedSubId,
-            'files' => UploadedFile::fake()->create('general-policy.pdf', 180, 'application/pdf'),
-        ], ['Accept' => 'application/json'])->assertCreated();
+        $uploaded = $this->presignAndConfirmFile($nestedSubId, 'general-policy.pdf');
 
-        $fileId = (int) $uploadRes->json('data.files.0.id');
-        $oldStorageKey = (string) $uploadRes->json('data.files.0.storage_key');
+        $fileId = (int) $uploaded['id'];
+        $oldStorageKey = (string) $uploaded['storage_key'];
         $this->assertStringStartsWith('wadi-alain-archive/قسم-الموارد-البشرية/لوائح-المؤسسة-العامة/إصدار-2026/', $oldStorageKey);
         Storage::disk('s3')->assertExists($oldStorageKey);
 
@@ -511,13 +579,10 @@ class ArchiveApiTest extends TestCase
             'parent_id' => $deptFolder->id,
         ])->assertCreated();
 
-        $uploadRes = $this->post('/api/v1/archive/files', [
-            'folder_id' => $subOneId,
-            'files' => UploadedFile::fake()->create('architecture.pdf', 140, 'application/pdf'),
-        ], ['Accept' => 'application/json'])->assertCreated();
+        $uploaded = $this->presignAndConfirmFile($subOneId, 'architecture.pdf');
 
-        $fileId = (int) $uploadRes->json('data.files.0.id');
-        $oldKey = (string) $uploadRes->json('data.files.0.storage_key');
+        $fileId = (int) $uploaded['id'];
+        $oldKey = (string) $uploaded['storage_key'];
         Storage::disk('s3')->assertExists($oldKey);
 
         // 2. Rejects renaming to an existing sibling's name
@@ -763,10 +828,7 @@ class ArchiveApiTest extends TestCase
         $hrSubId = (int) $this->postJson('/api/v1/archive/folders', ['name' => 'ملفات التوظيف', 'parent_id' => $hrMain->id])->assertCreated()->json('data.id');
         $financeSubId = (int) $this->postJson('/api/v1/archive/folders', ['name' => 'سندات الصرف', 'parent_id' => $financeMain->id])->assertCreated()->json('data.id');
 
-        $upload = fn (int $folderId, string $name): int => (int) $this->post('/api/v1/archive/files', [
-            'folder_id' => $folderId,
-            'files' => UploadedFile::fake()->create($name, 50, 'application/pdf'),
-        ], ['Accept' => 'application/json'])->assertCreated()->json('data.files.0.id');
+        $upload = fn (int $folderId, string $name): int => (int) $this->presignAndConfirmFile($folderId, $name)['id'];
 
         $generalFileId = $upload($generalId, 'general.pdf');
         $hrFileId = $upload($hrSubId, 'hr.pdf');
@@ -829,11 +891,17 @@ class ArchiveApiTest extends TestCase
             ->assertCreated()
             ->assertJsonPath('data.department_id', null);
 
-        // Upload files
-        $this->post('/api/v1/archive/files', [
+        // Upload files (presign & confirm blocked outside own active department)
+        $this->postJson('/api/v1/archive/files/presign', [
             'folder_id' => $financeSubId,
-            'files' => UploadedFile::fake()->create('x.pdf', 10, 'application/pdf'),
-        ], ['Accept' => 'application/json'])->assertForbidden();
+            'original_name' => 'x.pdf',
+            'mime_type' => 'application/pdf',
+        ])->assertForbidden();
+        $this->postJson('/api/v1/archive/files/confirm', [
+            'folder_id' => $financeSubId,
+            'storage_key' => 'wadi-alain-archive/قسم-المالية/سندات-الصرف/x.pdf',
+            'original_name' => 'x.pdf',
+        ])->assertForbidden();
         $upload($hrSubId, 'hr-2.pdf');
 
         // ---- B. Deactivated in departments_users -> CAN STILL LOGIN & enter/manage General Folders ONLY ----
@@ -901,10 +969,16 @@ class ArchiveApiTest extends TestCase
         $this->postJson('/api/v1/archive/folders', ['name' => 'محاولة بعد الإيقاف', 'parent_id' => $hrMain->id])->assertForbidden();
         $this->patchJson("/api/v1/archive/folders/{$hrSubId}", ['name' => 'تعديل مرفوض'])->assertForbidden();
         $this->patchJson("/api/v1/archive/folders/{$hrSubId}/move", ['target_parent_id' => null])->assertForbidden();
-        $this->post('/api/v1/archive/files', [
+        $this->postJson('/api/v1/archive/files/presign', [
             'folder_id' => $hrSubId,
-            'files' => UploadedFile::fake()->create('blocked.pdf', 10, 'application/pdf'),
-        ], ['Accept' => 'application/json'])->assertForbidden();
+            'original_name' => 'blocked.pdf',
+            'mime_type' => 'application/pdf',
+        ])->assertForbidden();
+        $this->postJson('/api/v1/archive/files/confirm', [
+            'folder_id' => $hrSubId,
+            'storage_key' => 'wadi-alain-archive/قسم-الموارد-البشرية/ملفات-التوظيف/blocked.pdf',
+            'original_name' => 'blocked.pdf',
+        ])->assertForbidden();
 
         // Can ENTER, CREATE, RENAME, MOVE, and UPLOAD on General Folders freely
         $this->getJson("/api/v1/archive/folders/{$generalId}")->assertOk();
@@ -958,13 +1032,10 @@ class ArchiveApiTest extends TestCase
             'parent_id' => $deptFolder->id,
         ])->assertCreated()->json('data.id');
 
-        $uploadRes = $this->post('/api/v1/archive/files', [
-            'folder_id' => $subId,
-            'files' => UploadedFile::fake()->create('press-2026.pdf', 110, 'application/pdf'),
-        ], ['Accept' => 'application/json'])->assertCreated();
+        $uploaded = $this->presignAndConfirmFile($subId, 'press-2026.pdf');
 
-        $fileId = (int) $uploadRes->json('data.files.0.id');
-        $oldStorageKey = (string) $uploadRes->json('data.files.0.storage_key');
+        $fileId = (int) $uploaded['id'];
+        $oldStorageKey = (string) $uploaded['storage_key'];
         $this->assertStringStartsWith('wadi-alain-archive/قسم-العلاقات-العامة/بيانات-صحفية/', $oldStorageKey);
         Storage::disk('s3')->assertExists($oldStorageKey);
 
