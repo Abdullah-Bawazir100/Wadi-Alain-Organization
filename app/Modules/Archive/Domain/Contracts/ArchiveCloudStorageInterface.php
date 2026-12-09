@@ -34,6 +34,11 @@ interface ArchiveCloudStorageInterface
     public function generateFileStorageKey(array $ancestorNames, ?string $extension = null): string;
 
     /**
+     * Derive the companion private WebP thumbnail key under `<folder>/thumbnails/<uuid>.webp`.
+     */
+    public function generateThumbnailStorageKey(string $originalStorageKey): string;
+
+    /**
      * Generate a pre-signed PUT URL for uploading a file directly to AWS S3.
      *
      * @return array{
@@ -68,7 +73,14 @@ interface ArchiveCloudStorageInterface
      */
     public function deleteDirectoryOnCloud(string $s3DirectoryPath): void;
 
-    public function temporaryViewUrl(string $storageKey): ?string;
+    public function getObjectContents(string $storageKey): ?string;
+
+    /**
+     * @throws ArchiveStorageException
+     */
+    public function putObjectContents(string $storageKey, string $contents, string $mimeType = 'image/webp'): void;
+
+    public function temporaryViewUrl(string $storageKey, ?string $responseMimeType = null): ?string;
 
     public function temporaryDownloadUrl(string $storageKey, string $originalName): ?string;
 }

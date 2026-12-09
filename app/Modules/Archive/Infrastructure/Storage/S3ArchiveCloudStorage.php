@@ -140,6 +140,23 @@ class S3ArchiveCloudStorage implements ArchiveCloudStorageInterface
         return "{$folderPath}/{$filename}";
     }
 
+    public function generateThumbnailStorageKey(string $originalStorageKey): string
+    {
+        $normalized = ltrim(trim($originalStorageKey), '/');
+        $lastSlash = strrpos($normalized, '/');
+        $directory = $lastSlash !== false ? substr($normalized, 0, $lastSlash) : '';
+        $basename = $lastSlash !== false ? substr($normalized, $lastSlash + 1) : $normalized;
+        $stem = (string) pathinfo($basename, PATHINFO_FILENAME);
+
+        if ($stem === '') {
+            $stem = Str::uuid()->toString();
+        }
+
+        return $directory !== ''
+            ? "{$directory}/thumbnails/{$stem}.webp"
+            : "thumbnails/{$stem}.webp";
+    }
+
     public function temporaryUploadUrl(string $storageKey, ?string $mimeType = null): array
     {
         $ttlMinutes = $this->uploadUrlTtlMinutes();
@@ -290,12 +307,66 @@ class S3ArchiveCloudStorage implements ArchiveCloudStorageInterface
         }
     }
 
-    public function temporaryViewUrl(string $storageKey): ?string
+    public function getObjectContents(string $storageKey): ?string
     {
+        try {
+            $contents = $this->archiveDisk()->get($storageKey);
+
+            return is_string($contents) ? $contents : null;
+        } catch (Throwable $exception) {
+            Log::warning('Failed to read archive object contents from S3.', [
+                'storage_key' => $storageKey,
+                'error' => $exception->getMessage(),
+            ]);
+
+            return null;
+        }
+    }
+
+    public function putObjectContents(string $storageKey, string $contents, string $mimeType = 'image/webp'): void
+    {
+        try {
+            $written = $this->archiveDisk()->put($storageKey, $contents, [
+                'ContentType' => $mimeType,
+                'CacheControl' => 'private, max-age=31536000',
+            ]);
+
+            if (! $written) {
+                throw new ArchiveStorageException('تعذر حفظ النسخة المصغرة على AWS S3.');
+            }
+        } catch (ArchiveStorageException $exception) {
+            throw $exception;
+        } catch (Throwable $exception) {
+            Log::error('Failed to write archive object to S3.', [
+                'storage_key' => $storageKey,
+                'error' => $exception->getMessage(),
+            ]);
+
+            throw new ArchiveStorageException(
+                message: 'تعذر حفظ النسخة المصغرة على AWS S3.',
+                previous: $exception,
+            );
+        }
+    }
+
+    public function temporaryViewUrl(string $storageKey, ?string $responseMimeType = null): ?string
+    {
+        $options = [
+            'ResponseCacheControl' => 'private, max-age=1800',
+        ];
+
+        $cleanMime = $responseMimeType !== null ? trim($responseMimeType) : '';
+
+        if ($cleanMime !== '') {
+            $options['ResponseContentType'] = $cleanMime;
+            $options['ResponseContentDisposition'] = 'inline';
+        }
+
         try {
             return $this->archiveDisk()->temporaryUrl(
                 $storageKey,
-                now()->addMinutes($this->signedUrlTtlMinutes())
+                now()->addMinutes($this->signedUrlTtlMinutes()),
+                $options
             );
         } catch (Throwable) {
             return null;

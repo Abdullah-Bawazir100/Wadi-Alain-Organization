@@ -35,6 +35,7 @@ class FileResource extends JsonResource
             'status_label' => $this->statusLabel($this->status),
             'bucket' => $this->bucket,
             'storage_key' => $this->storage_key,
+            'thumbnail_key' => $this->thumbnail_key,
             'folder_id' => $this->folder_id,
             'folder' => $this->whenLoaded('folder', fn () => $this->folder !== null ? [
                 'id' => $this->folder->id,
@@ -46,7 +47,10 @@ class FileResource extends JsonResource
                 'id' => $this->uploader->id,
                 'name' => $this->uploader->name,
             ] : null),
-            'view_url' => $cloudStorage?->temporaryViewUrl($this->storage_key),
+            'thumbnail_url' => ($this->thumbnail_key !== null && trim($this->thumbnail_key) !== '')
+                ? $cloudStorage?->temporaryViewUrl($this->thumbnail_key, 'image/webp')
+                : null,
+            'view_url' => $cloudStorage?->temporaryViewUrl($this->storage_key, $this->mime_type),
             'download_url' => $cloudStorage?->temporaryDownloadUrl($this->storage_key, $this->original_name),
             'created_at' => $this->created_at?->toISOString(),
             'updated_at' => $this->updated_at?->toISOString(),

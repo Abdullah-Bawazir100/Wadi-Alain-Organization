@@ -9,6 +9,7 @@ use App\Modules\Archive\Infrastructure\Repositories\FileRepositoryImplementation
 use App\Modules\Archive\Infrastructure\Repositories\FolderRepositoryImplementation;
 use App\Modules\Archive\Infrastructure\Services\ArchiveDepartmentFolderProvisioner;
 use App\Modules\Archive\Infrastructure\Storage\S3ArchiveCloudStorage;
+use App\Modules\Archive\Presentation\Console\GenerateArchiveThumbnailsCommand;
 use App\Shared\Archive\Contracts\DepartmentArchiveProvisionerInterface;
 use Illuminate\Support\ServiceProvider;
 
@@ -35,5 +36,14 @@ class ArchiveServiceProvider extends ServiceProvider
             DepartmentArchiveProvisionerInterface::class,
             ArchiveDepartmentFolderProvisioner::class
         );
+    }
+
+    public function boot(): void
+    {
+        if ($this->app->runningInConsole()) {
+            $this->commands([
+                GenerateArchiveThumbnailsCommand::class,
+            ]);
+        }
     }
 }

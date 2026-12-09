@@ -6,6 +6,7 @@ use App\Models\File;
 use App\Models\User;
 use App\Modules\Archive\Application\DTOs\ConfirmArchiveFileItemDTO;
 use App\Modules\Archive\Application\DTOs\ConfirmArchiveUploadsDTO;
+use App\Modules\Archive\Application\Jobs\GenerateArchiveFileThumbnailJob;
 use App\Modules\Archive\Domain\Contracts\ArchiveCloudStorageInterface;
 use App\Modules\Archive\Domain\Exceptions\ArchiveObjectNotUploadedException;
 use App\Modules\Archive\Domain\Exceptions\ArchiveStorageException;
@@ -16,6 +17,7 @@ use App\Modules\Archive\Domain\Exceptions\UnauthorizedDepartmentFolderAccessExce
 use App\Modules\Archive\Domain\Repositories\FileRepositoryInterface;
 use App\Modules\Archive\Domain\Repositories\FolderRepositoryInterface;
 use App\Modules\Archive\Domain\Services\ArchiveFolderAccessGuard;
+use App\Modules\Archive\Infrastructure\Services\ArchiveImageThumbnailGenerator;
 use App\Shared\ActivityLog\Contracts\ActivityLoggerInterface;
 use App\Shared\ActivityLog\DTOs\RecordActivityDTO;
 use App\Shared\ActivityLog\Enums\ActivityEvent;
@@ -69,7 +71,7 @@ class ConfirmPresignedUploadsAction
             $savedFiles = collect();
 
             foreach ($validatedPayloads as $payload) {
-                $created = $this->fileRepository->create([
+                $attributes = [
                     'original_name' => $payload['original_name'],
                     'storage_key' => $payload['storage_key'],
                     'bucket' => $bucket,
@@ -79,7 +81,13 @@ class ConfirmPresignedUploadsAction
                     'size' => $payload['size'],
                     'folder_id' => (int) $folder->id,
                     'uploaded_by' => $actor?->id,
-                ]);
+                ];
+
+                if ($payload['thumbnail_key'] !== null) {
+                    $attributes['thumbnail_key'] = $payload['thumbnail_key'];
+                }
+
+                $created = $this->fileRepository->create($attributes);
 
                 $savedFiles->push($this->fileRepository->findById((int) $created->id) ?? $created);
             }
@@ -94,6 +102,16 @@ class ConfirmPresignedUploadsAction
         $this->cacheInvalidator->clear();
 
         foreach ($createdFiles as $file) {
+            if (
+                $file->thumbnail_key === null
+                && ArchiveImageThumbnailGenerator::isThumbnailableImage($file->extension, $file->mime_type)
+                && function_exists('app')
+                && app()->bound('queue')
+            ) {
+                GenerateArchiveFileThumbnailJob::dispatch((int) $file->id)
+                    ->onQueue((string) config('filesystems.archive_upload_queue', 'default'));
+            }
+
             $this->activityLogger->record(new RecordActivityDTO(
                 logName: 'archive',
                 event: ActivityEvent::ARCHIVED->value,
@@ -164,9 +182,12 @@ class ConfirmPresignedUploadsAction
                 ? trim($item->mimeType)
                 : $this->cloudStorage->cloudObjectMimeType($storageKey);
 
+            $thumbnailKey = $this->resolveVerifiedThumbnailKey($item->thumbnailKey, $expectedPrefix);
+
             $verified[] = [
                 'original_name' => $item->originalName,
                 'storage_key' => $storageKey,
+                'thumbnail_key' => $thumbnailKey,
                 'extension' => $cleanExt !== '' ? $cleanExt : null,
                 'mime_type' => $mimeType,
                 'size' => $actualSize,
@@ -174,6 +195,34 @@ class ConfirmPresignedUploadsAction
         }
 
         return $verified;
+    }
+
+    private function resolveVerifiedThumbnailKey(?string $rawThumbnailKey, string $expectedPrefix): ?string
+    {
+        if ($rawThumbnailKey === null) {
+            return null;
+        }
+
+        $thumbnailKey = ltrim(trim($rawThumbnailKey), '/');
+        $thumbnailPrefix = $expectedPrefix.'thumbnails/';
+
+        if (
+            $thumbnailKey === ''
+            || str_contains($thumbnailKey, '\\')
+            || str_contains($thumbnailKey, '..')
+            || ! str_starts_with($thumbnailKey, $thumbnailPrefix)
+            || ! str_ends_with(strtolower($thumbnailKey), '.webp')
+        ) {
+            return null;
+        }
+
+        $relativeThumb = substr($thumbnailKey, strlen($thumbnailPrefix));
+
+        if ($relativeThumb === '' || str_contains($relativeThumb, '/')) {
+            return null;
+        }
+
+        return $this->cloudStorage->existsOnCloud($thumbnailKey) ? $thumbnailKey : null;
     }
 
     /**

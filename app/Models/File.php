@@ -24,6 +24,7 @@ class File extends Model
     protected $fillable = [
         'original_name',
         'storage_key',
+        'thumbnail_key',
         'bucket',
         'mime_type',
         'extension',

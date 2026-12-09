@@ -13,6 +13,7 @@ interface FileRepositoryInterface
      * @param  array{
      *     original_name: string,
      *     storage_key: string,
+     *     thumbnail_key?: string|null,
      *     bucket: string,
      *     mime_type: string|null,
      *     extension: string|null,
@@ -42,6 +43,8 @@ interface FileRepositoryInterface
     public function getUploadedFilesInFolders(array $folderIds): Collection;
 
     public function updateStorageKey(int $fileId, string $newStorageKey): void;
+
+    public function updateThumbnailKey(int $fileId, ?string $thumbnailKey): void;
 
     public function paginate(FileFilterDTO $filter): LengthAwarePaginator;
 }

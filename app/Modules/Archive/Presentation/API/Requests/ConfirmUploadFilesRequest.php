@@ -22,7 +22,7 @@ class ConfirmUploadFilesRequest extends FormRequest
     {
         return ArchiveFileUploadValidation::normalizeFilesPayload(
             parent::validationData(),
-            ['storage_key', 'original_name', 'mime_type', 'size'],
+            ['storage_key', 'original_name', 'mime_type', 'size', 'thumbnail_key'],
         );
     }
 
@@ -56,6 +56,7 @@ class ConfirmUploadFilesRequest extends FormRequest
                 'min:1',
                 'max:'.ArchiveFileUploadValidation::MAX_FILE_SIZE_BYTES,
             ],
+            'files.*.thumbnail_key' => ['sometimes', 'nullable', 'string', 'min:1', 'max:512'],
         ];
     }
 
@@ -90,7 +91,7 @@ class ConfirmUploadFilesRequest extends FormRequest
 
     public function toDTO(): ConfirmArchiveUploadsDTO
     {
-        /** @var list<array{storage_key: string, original_name: string, mime_type?: string|null, size?: int|null}> $rawFiles */
+        /** @var list<array{storage_key: string, original_name: string, mime_type?: string|null, size?: int|null, thumbnail_key?: string|null}> $rawFiles */
         $rawFiles = $this->validated('files');
 
         $items = array_map(
@@ -99,6 +100,9 @@ class ConfirmUploadFilesRequest extends FormRequest
                 originalName: trim($item['original_name']),
                 mimeType: isset($item['mime_type']) ? trim((string) $item['mime_type']) : null,
                 size: isset($item['size']) ? (int) $item['size'] : null,
+                thumbnailKey: isset($item['thumbnail_key']) && trim((string) $item['thumbnail_key']) !== ''
+                    ? trim((string) $item['thumbnail_key'])
+                    : null,
             ),
             $rawFiles
         );
