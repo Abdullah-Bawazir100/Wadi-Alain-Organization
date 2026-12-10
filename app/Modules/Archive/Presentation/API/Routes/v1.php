@@ -9,7 +9,7 @@ use Spatie\ResponseCache\Middlewares\CacheResponse;
 Route::prefix('archive')
     ->middleware(['auth:sanctum', 'user.active', 'password.changed'])
     ->group(function (): void {
-        // Folders (Create & View only)
+        // Folders
         Route::get('folders', [FolderController::class, 'index'])
             ->name('archive.folders.index')
             ->middleware(['permission:'.SystemPermission::ARCHIVE_VIEW->value, CacheResponse::for(lifetime: 300)]);
@@ -33,7 +33,11 @@ Route::prefix('archive')
             ->name('archive.folders.move')
             ->middleware('permission:'.SystemPermission::ARCHIVE_UPDATE_FOLDERS->value);
 
-        // Files (Create/Upload & View only)
+        Route::delete('folders', [FolderController::class, 'destroy'])
+            ->name('archive.folders.destroy')
+            ->middleware('permission:'.SystemPermission::ARCHIVE_DELETE_FOLDERS->value);
+
+        // Files
         Route::get('files', [FileController::class, 'index'])
             ->name('archive.files.index')
             ->middleware(['permission:'.SystemPermission::ARCHIVE_VIEW->value, CacheResponse::for(lifetime: 300)]);
@@ -59,4 +63,8 @@ Route::prefix('archive')
             ->whereNumber('file')
             ->name('archive.files.update')
             ->middleware('permission:'.SystemPermission::ARCHIVE_UPDATE_FILES->value);
+
+        Route::delete('files', [FileController::class, 'destroy'])
+            ->name('archive.files.destroy')
+            ->middleware('permission:'.SystemPermission::ARCHIVE_DELETE_FILES->value);
     });

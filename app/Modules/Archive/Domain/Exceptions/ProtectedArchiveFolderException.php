@@ -31,6 +31,16 @@ class ProtectedArchiveFolderException extends DomainException
         return new self("لا يمكن تعديل المجلد الرئيسي الخاص بالقسم ({$folderName}) مباشرة.");
     }
 
+    public static function cannotDeleteRootFolder(): self
+    {
+        return new self('لا يمكن حذف المجلد الرئيسي للأرشيف.');
+    }
+
+    public static function cannotDeleteDepartmentFolder(string $folderName): self
+    {
+        return new self("لا يمكن حذف المجلد الرئيسي الخاص بالقسم ({$folderName}).");
+    }
+
     /**
      * @return array{code: string}
      */

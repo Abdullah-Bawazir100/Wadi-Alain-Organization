@@ -46,6 +46,13 @@ interface FolderRepositoryInterface
     public function collectSubtreeFolderIds(int $folderId): array;
 
     /**
+     * Collect the IDs of the given folder and all descendant folders including soft-deleted ones.
+     *
+     * @return list<int>
+     */
+    public function collectSubtreeFolderIdsWithTrashed(int $folderId): array;
+
+    /**
      * Move a folder under a new parent and propagate the new department_id (or null) across its entire subtree.
      *
      * @param  list<int>  $subtreeFolderIds
@@ -56,6 +63,19 @@ interface FolderRepositoryInterface
         ?int $newDepartmentId,
         array $subtreeFolderIds,
     ): Folder;
+
+    /**
+     * Soft-delete a root target folder and cascade soft-delete its active subtree folders & files
+     * without removing anything from AWS S3.
+     *
+     * @param  list<int>  $activeSubtreeFolderIds
+     * @return array{deleted_subfolders_count: int, deleted_files_count: int}
+     */
+    public function softDeleteSubtree(
+        Folder $folder,
+        array $activeSubtreeFolderIds,
+        ?int $deletedBy,
+    ): array;
 
     public function paginate(FolderFilterDTO $filter): LengthAwarePaginator;
 }

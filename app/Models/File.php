@@ -32,11 +32,14 @@ class File extends Model
         'size',
         'folder_id',
         'uploaded_by',
+        'deleted_by',
+        'deleted_with_parent',
     ];
 
     protected $attributes = [
         'status' => self::STATUS_PENDING,
         'size' => 0,
+        'deleted_with_parent' => false,
     ];
 
     /**
@@ -46,6 +49,7 @@ class File extends Model
     {
         return [
             'size' => 'integer',
+            'deleted_with_parent' => 'boolean',
         ];
     }
 
@@ -63,5 +67,13 @@ class File extends Model
     public function uploader(): BelongsTo
     {
         return $this->belongsTo(User::class, 'uploaded_by');
+    }
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function deletedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'deleted_by');
     }
 }

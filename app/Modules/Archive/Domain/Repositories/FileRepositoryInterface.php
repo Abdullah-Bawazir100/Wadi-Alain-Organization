@@ -40,6 +40,13 @@ interface FileRepositoryInterface
         ?string $newThumbnailKey,
     ): File;
 
+    /**
+     * Soft-delete active files into Recycle Bin without deleting from AWS S3.
+     *
+     * @param  list<int>  $fileIds
+     */
+    public function softDeleteFiles(array $fileIds, ?int $deletedBy): int;
+
     public function updateStatus(int $id, string $status): ?File;
 
     /**
@@ -49,9 +56,20 @@ interface FileRepositoryInterface
 
     /**
      * @param  list<int>  $folderIds
+     */
+    public function countFilesInFolders(array $folderIds): int;
+
+    /**
+     * @param  list<int>  $folderIds
      * @return Collection<int, File>
      */
     public function getUploadedFilesInFolders(array $folderIds): Collection;
+
+    /**
+     * @param  list<int>  $folderIds
+     * @return Collection<int, File>
+     */
+    public function getUploadedFilesInFoldersWithTrashed(array $folderIds): Collection;
 
     public function updateStorageKey(int $fileId, string $newStorageKey): void;
 

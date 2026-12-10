@@ -45,8 +45,15 @@ enum SystemPermission: string
     case ARCHIVE_VIEW = 'archive.view';
     case ARCHIVE_CREATE_FOLDERS = 'archive.create-folders';
     case ARCHIVE_UPDATE_FOLDERS = 'archive.update-folders';
+    case ARCHIVE_DELETE_FOLDERS = 'archive.delete-folders';
     case ARCHIVE_UPDATE_FILES = 'archive.update-files';
     case ARCHIVE_UPLOAD_FILES = 'archive.upload-files';
+    case ARCHIVE_DELETE_FILES = 'archive.delete-files';
+
+    // Recycle Bin Management
+    case RECYCLE_BIN_VIEW = 'recycle-bin.view';
+    case RECYCLE_BIN_RESTORE = 'recycle-bin.restore';
+    case RECYCLE_BIN_FORCE_DELETE = 'recycle-bin.force-delete';
 
     public const GUARD = 'sanctum';
 
@@ -87,8 +94,14 @@ enum SystemPermission: string
             self::ARCHIVE_VIEW,
             self::ARCHIVE_CREATE_FOLDERS,
             self::ARCHIVE_UPDATE_FOLDERS,
+            self::ARCHIVE_DELETE_FOLDERS,
             self::ARCHIVE_UPDATE_FILES,
-            self::ARCHIVE_UPLOAD_FILES => 'archive',
+            self::ARCHIVE_UPLOAD_FILES,
+            self::ARCHIVE_DELETE_FILES => 'archive',
+
+            self::RECYCLE_BIN_VIEW,
+            self::RECYCLE_BIN_RESTORE,
+            self::RECYCLE_BIN_FORCE_DELETE => 'recycle_bin',
         };
     }
 
@@ -129,8 +142,14 @@ enum SystemPermission: string
             self::ARCHIVE_VIEW => 'عرض الأرشيف والمجلدات والملفات',
             self::ARCHIVE_CREATE_FOLDERS => 'إنشاء مجلدات الأرشيف',
             self::ARCHIVE_UPDATE_FOLDERS => 'تعديل ونقل مجلدات الأرشيف',
+            self::ARCHIVE_DELETE_FOLDERS => 'حذف مجلدات الأرشيف',
             self::ARCHIVE_UPDATE_FILES => 'تعديل ونقل ملفات الأرشيف',
             self::ARCHIVE_UPLOAD_FILES => 'رفع ملفات الأرشيف',
+            self::ARCHIVE_DELETE_FILES => 'حذف ملفات الأرشيف',
+
+            self::RECYCLE_BIN_VIEW => 'عرض سلة المحذوفات',
+            self::RECYCLE_BIN_RESTORE => 'استعادة المحذوفات',
+            self::RECYCLE_BIN_FORCE_DELETE => 'الحذف النهائي من سلة المحذوفات',
         };
     }
 
@@ -144,6 +163,7 @@ enum SystemPermission: string
             'roles' => 'إدارة الأدوار والصلاحيات',
             'settings' => 'إعدادات النظام',
             'archive' => 'إدارة الأرشيف',
+            'recycle_bin' => 'سلة المحذوفات',
             default => $group,
         };
     }
@@ -161,6 +181,7 @@ enum SystemPermission: string
             'roles',
             'settings',
             'archive',
+            'recycle_bin',
         ];
     }
 
