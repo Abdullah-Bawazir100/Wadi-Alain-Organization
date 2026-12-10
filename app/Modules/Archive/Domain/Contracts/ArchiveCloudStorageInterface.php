@@ -69,6 +69,22 @@ interface ArchiveCloudStorageInterface
     public function moveObjectOnCloud(string $fromStorageKey, string $toStorageKey): void;
 
     /**
+     * Delete a single object from the cloud archive disk (used when permanently purging from Recycle Bin).
+     *
+     * @throws ArchiveStorageException
+     */
+    public function deleteObjectOnCloud(string $storageKey): void;
+
+    /**
+     * Delete multiple objects from the cloud archive disk.
+     *
+     * @param  list<string>  $storageKeys
+     *
+     * @throws ArchiveStorageException
+     */
+    public function deleteObjectsOnCloud(array $storageKeys): void;
+
+    /**
      * Delete an empty/relocated folder prefix from the cloud archive disk.
      */
     public function deleteDirectoryOnCloud(string $s3DirectoryPath): void;

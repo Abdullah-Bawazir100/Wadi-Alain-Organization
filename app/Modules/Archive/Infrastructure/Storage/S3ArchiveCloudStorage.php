@@ -281,12 +281,64 @@ class S3ArchiveCloudStorage implements ArchiveCloudStorageInterface
         }
     }
 
+    public function deleteObjectOnCloud(string $storageKey): void
+    {
+        $trimmed = ltrim(trim($storageKey), '/');
+
+        if ($trimmed === '' || $this->isProtectedRootPrefix($trimmed)) {
+            return;
+        }
+
+        try {
+            $disk = $this->archiveDisk();
+
+            if ($disk->exists($trimmed)) {
+                $disk->delete($trimmed);
+            }
+        } catch (Throwable $exception) {
+            Log::error('Failed to delete archive object on S3.', [
+                'storage_key' => $trimmed,
+                'error' => $exception->getMessage(),
+            ]);
+
+            throw new ArchiveStorageException(
+                message: 'تعذر حذف الملف من AWS S3: '.$exception->getMessage(),
+                previous: $exception,
+            );
+        }
+    }
+
+    public function deleteObjectsOnCloud(array $storageKeys): void
+    {
+        $keysToDelete = array_values(array_unique(array_filter(
+            array_map(static fn (string $k): string => ltrim(trim($k), '/'), $storageKeys),
+            fn (string $k): bool => $k !== '' && ! $this->isProtectedRootPrefix($k)
+        )));
+
+        if ($keysToDelete === []) {
+            return;
+        }
+
+        try {
+            $this->archiveDisk()->delete($keysToDelete);
+        } catch (Throwable $exception) {
+            Log::error('Failed to delete archive objects batch on S3.', [
+                'count' => count($keysToDelete),
+                'error' => $exception->getMessage(),
+            ]);
+
+            throw new ArchiveStorageException(
+                message: 'تعذر حذف الملفات من AWS S3: '.$exception->getMessage(),
+                previous: $exception,
+            );
+        }
+    }
+
     public function deleteDirectoryOnCloud(string $s3DirectoryPath): void
     {
-        $root = $this->rootFolder();
         $trimmed = trim($s3DirectoryPath, '/');
 
-        if ($trimmed === '' || mb_strtolower($trimmed) === mb_strtolower($root)) {
+        if ($trimmed === '' || $this->isProtectedRootPrefix($trimmed)) {
             return;
         }
 
@@ -305,6 +357,11 @@ class S3ArchiveCloudStorage implements ArchiveCloudStorageInterface
                 previous: $exception,
             );
         }
+    }
+
+    private function isProtectedRootPrefix(string $trimmedPath): bool
+    {
+        return mb_strtolower($trimmedPath) === mb_strtolower($this->rootFolder());
     }
 
     public function getObjectContents(string $storageKey): ?string

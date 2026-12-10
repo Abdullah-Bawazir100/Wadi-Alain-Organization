@@ -132,6 +132,81 @@ class ArchiveFolderAccessGuard
         }
     }
 
+    /**
+     * Root Folder and Department Main Folders cannot be deleted into Recycle Bin.
+     * Super Admin can delete any other folder.
+     * Non-Super-Admin users can delete General Folders and subfolders in their own active department(s).
+     *
+     * @throws ProtectedArchiveFolderException
+     * @throws UnauthorizedDepartmentFolderAccessException
+     */
+    public function assertCanDeleteFolder(?User $actor, Folder $folder, Folder $rootFolder): void
+    {
+        if ($folder->parent_id === null || (int) $folder->id === (int) $rootFolder->id) {
+            throw ProtectedArchiveFolderException::cannotDeleteRootFolder();
+        }
+
+        if ((int) $folder->parent_id === (int) $rootFolder->id && $folder->department_id !== null) {
+            throw ProtectedArchiveFolderException::cannotDeleteDepartmentFolder((string) $folder->name);
+        }
+
+        if ($this->isSuperAdmin($actor)) {
+            return;
+        }
+
+        if (! $this->canAccessFolder($actor, $folder)) {
+            throw UnauthorizedDepartmentFolderAccessException::cannotDeleteOutsideOwnDepartment();
+        }
+    }
+
+    /**
+     * @throws UnauthorizedDepartmentFolderAccessException
+     */
+    public function assertCanDeleteFile(?User $actor, File $file): void
+    {
+        $ids = $this->accessibleDepartmentIds($actor);
+
+        if ($ids === null) {
+            return;
+        }
+
+        $folder = $this->resolveFileFolder($file);
+
+        if ($folder === null || ! $this->canAccessFolderWith($folder, $ids)) {
+            throw UnauthorizedDepartmentFolderAccessException::cannotDeleteFileOutsideOwnDepartment();
+        }
+    }
+
+    /**
+     * @throws UnauthorizedDepartmentFolderAccessException
+     */
+    public function assertCanManageTrashedFolder(?User $actor, Folder $folder): void
+    {
+        if (! $this->canAccessFolder($actor, $folder)) {
+            throw UnauthorizedDepartmentFolderAccessException::cannotAccessTrashOutsideOwnDepartment();
+        }
+    }
+
+    /**
+     * @throws UnauthorizedDepartmentFolderAccessException
+     */
+    public function assertCanManageTrashedFile(?User $actor, File $file): void
+    {
+        $ids = $this->accessibleDepartmentIds($actor);
+
+        if ($ids === null) {
+            return;
+        }
+
+        $folder = $file->relationLoaded('folder')
+            ? $file->folder
+            : $file->folder()->withTrashed()->first();
+
+        if ($folder === null || ! $this->canAccessFolderWith($folder, $ids)) {
+            throw UnauthorizedDepartmentFolderAccessException::cannotAccessTrashOutsideOwnDepartment();
+        }
+    }
+
     private function resolveFileFolder(File $file): ?Folder
     {
         return $file->relationLoaded('folder') ? $file->folder : $file->folder()->first();

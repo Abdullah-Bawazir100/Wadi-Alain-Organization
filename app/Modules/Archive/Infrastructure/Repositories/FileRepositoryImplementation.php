@@ -68,6 +68,24 @@ class FileRepositoryImplementation implements FileRepositoryInterface
         return $file->refresh()->load(['folder:id,name,department_id,parent_id', 'uploader:id,name']);
     }
 
+    public function softDeleteFiles(array $fileIds, ?int $deletedBy): int
+    {
+        if ($fileIds === []) {
+            return 0;
+        }
+
+        $now = now();
+
+        return File::query()
+            ->whereIn('id', $fileIds)
+            ->update([
+                'deleted_at' => $now,
+                'deleted_by' => $deletedBy,
+                'deleted_with_parent' => false,
+                'updated_at' => $now,
+            ]);
+    }
+
     public function updateStatus(int $id, string $status): ?File
     {
         $file = File::query()->find($id);
@@ -93,6 +111,17 @@ class FileRepositoryImplementation implements FileRepositoryInterface
             ->exists();
     }
 
+    public function countFilesInFolders(array $folderIds): int
+    {
+        if ($folderIds === []) {
+            return 0;
+        }
+
+        return File::query()
+            ->whereIn('folder_id', $folderIds)
+            ->count();
+    }
+
     public function getUploadedFilesInFolders(array $folderIds): Collection
     {
         if ($folderIds === []) {
@@ -106,16 +135,29 @@ class FileRepositoryImplementation implements FileRepositoryInterface
             ->get();
     }
 
+    public function getUploadedFilesInFoldersWithTrashed(array $folderIds): Collection
+    {
+        if ($folderIds === []) {
+            return collect();
+        }
+
+        return File::withTrashed()
+            ->whereIn('folder_id', $folderIds)
+            ->where('status', File::STATUS_UPLOADED)
+            ->orderBy('id')
+            ->get();
+    }
+
     public function updateStorageKey(int $fileId, string $newStorageKey): void
     {
-        File::query()
+        File::withTrashed()
             ->whereKey($fileId)
             ->update(['storage_key' => $newStorageKey]);
     }
 
     public function updateThumbnailKey(int $fileId, ?string $thumbnailKey): void
     {
-        File::query()
+        File::withTrashed()
             ->whereKey($fileId)
             ->update(['thumbnail_key' => $thumbnailKey]);
     }

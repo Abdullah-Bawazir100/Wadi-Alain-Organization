@@ -8,6 +8,8 @@ final class ArchiveFileUploadValidation
 {
     public const MAX_FILES_PER_REQUEST = 20;
 
+    public const MAX_BATCH_IDS_PER_REQUEST = 50;
+
     public const MAX_FILE_SIZE_BYTES = 52428800; // 50 MB
 
     private const BLOCKED_EXTENSIONS = [
@@ -70,6 +72,49 @@ final class ArchiveFileUploadValidation
         if ($singleItem !== []) {
             $data['files'] = [$singleItem];
         }
+
+        return $data;
+    }
+
+    /**
+     * Normalize single/array/JSON/comma-separated ID inputs into a uniform list under `$targetKey`.
+     *
+     * @param  array<string, mixed>  $data
+     * @param  list<string>  $sourceKeys  Checked in priority order (e.g. ['folder_ids', 'ids', 'folder_id'])
+     * @return array<string, mixed>
+     */
+    public static function normalizeIdsPayload(array $data, array $sourceKeys, string $targetKey): array
+    {
+        $raw = null;
+
+        foreach ($sourceKeys as $key) {
+            if (array_key_exists($key, $data)) {
+                $raw = $data[$key];
+                break;
+            }
+        }
+
+        if ($raw === null) {
+            return $data;
+        }
+
+        if (is_string($raw)) {
+            $trimmed = trim($raw);
+
+            if (str_starts_with($trimmed, '[')) {
+                $decoded = json_decode($trimmed, true);
+                $raw = json_last_error() === JSON_ERROR_NONE && is_array($decoded) ? $decoded : $raw;
+            } elseif ($trimmed !== '') {
+                $raw = array_values(array_filter(
+                    array_map('trim', explode(',', $trimmed)),
+                    static fn (string $value): bool => $value !== ''
+                ));
+            }
+        } elseif (is_int($raw)) {
+            $raw = [$raw];
+        }
+
+        $data[$targetKey] = $raw;
 
         return $data;
     }

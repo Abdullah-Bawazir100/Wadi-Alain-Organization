@@ -2,6 +2,7 @@
 
 namespace App\Modules\Archive\Infrastructure\Repositories;
 
+use App\Models\File;
 use App\Models\Folder;
 use App\Modules\Archive\Application\DTOs\FolderFilterDTO;
 use App\Modules\Archive\Domain\Repositories\FolderRepositoryInterface;
@@ -161,7 +162,7 @@ class FolderRepositoryImplementation implements FolderRepositoryInterface
         while ($currentParentId !== null && ! isset($visited[$currentParentId])) {
             $visited[$currentParentId] = true;
 
-            $parent = Folder::query()
+            $parent = Folder::withTrashed()
                 ->select(['id', 'name', 'parent_id'])
                 ->find($currentParentId);
 
@@ -182,12 +183,27 @@ class FolderRepositoryImplementation implements FolderRepositoryInterface
 
     public function collectSubtreeFolderIds(int $folderId): array
     {
+        return $this->collectDescendants($folderId, includeTrashed: false);
+    }
+
+    public function collectSubtreeFolderIdsWithTrashed(int $folderId): array
+    {
+        return $this->collectDescendants($folderId, includeTrashed: true);
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function collectDescendants(int $folderId, bool $includeTrashed): array
+    {
         $collected = [$folderId];
         $currentLevelIds = [$folderId];
 
         while ($currentLevelIds !== []) {
+            $query = $includeTrashed ? Folder::withTrashed() : Folder::query();
+
             /** @var list<int> $childIds */
-            $childIds = Folder::query()
+            $childIds = $query
                 ->whereIn('parent_id', $currentLevelIds)
                 ->pluck('id')
                 ->map(static fn (mixed $id): int => (int) $id)
@@ -228,6 +244,56 @@ class FolderRepositoryImplementation implements FolderRepositoryInterface
         return $folder->refresh()
             ->load(['department:id,name,is_active', 'creator:id,name', 'childrenRecursive'])
             ->loadCount(['children', 'files']);
+    }
+
+    public function softDeleteSubtree(
+        Folder $folder,
+        array $activeSubtreeFolderIds,
+        ?int $deletedBy,
+    ): array {
+        $now = now();
+        $descendantFolderIds = array_values(array_filter(
+            $activeSubtreeFolderIds,
+            static fn (int $id): bool => $id !== (int) $folder->id
+        ));
+
+        return DB::transaction(static function () use ($folder, $activeSubtreeFolderIds, $descendantFolderIds, $deletedBy, $now): array {
+            $deletedFilesCount = File::query()
+                ->whereIn('folder_id', $activeSubtreeFolderIds)
+                ->update([
+                    'deleted_at' => $now,
+                    'deleted_by' => $deletedBy,
+                    'deleted_with_parent' => true,
+                    'updated_at' => $now,
+                ]);
+
+            $deletedSubfoldersCount = 0;
+
+            if ($descendantFolderIds !== []) {
+                $deletedSubfoldersCount = Folder::query()
+                    ->whereIn('id', $descendantFolderIds)
+                    ->update([
+                        'deleted_at' => $now,
+                        'deleted_by' => $deletedBy,
+                        'deleted_with_parent' => true,
+                        'updated_at' => $now,
+                    ]);
+            }
+
+            Folder::query()
+                ->whereKey($folder->id)
+                ->update([
+                    'deleted_at' => $now,
+                    'deleted_by' => $deletedBy,
+                    'deleted_with_parent' => false,
+                    'updated_at' => $now,
+                ]);
+
+            return [
+                'deleted_subfolders_count' => $deletedSubfoldersCount,
+                'deleted_files_count' => $deletedFilesCount,
+            ];
+        });
     }
 
     public function paginate(FolderFilterDTO $filter): LengthAwarePaginator

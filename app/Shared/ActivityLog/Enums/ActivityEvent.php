@@ -10,6 +10,7 @@ enum ActivityEvent: string
     case ACTIVATED = 'activated';
     case DEACTIVATED = 'deactivated';
     case RESTORED = 'restored';
+    case FORCE_DELETED = 'force_deleted';
     case ARCHIVED = 'archived';
     case LOGGED_IN = 'logged_in';
     case LOGGED_OUT = 'logged_out';
@@ -26,6 +27,7 @@ enum ActivityEvent: string
             self::ACTIVATED => 'تفعيل',
             self::DEACTIVATED => 'إيقاف',
             self::RESTORED => 'استعادة',
+            self::FORCE_DELETED => 'حذف نهائي',
             self::ARCHIVED => 'أرشفة',
             self::LOGGED_IN => 'تسجيل دخول',
             self::LOGGED_OUT => 'تسجيل خروج',
