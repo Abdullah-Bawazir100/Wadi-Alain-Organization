@@ -13,6 +13,7 @@ use App\Modules\Archive\Domain\Services\ArchiveFolderAccessGuard;
 use App\Shared\ActivityLog\Contracts\ActivityLoggerInterface;
 use App\Shared\ActivityLog\DTOs\RecordActivityDTO;
 use App\Shared\ActivityLog\Enums\ActivityEvent;
+use App\Shared\Archive\Contracts\SharedLinkInvalidatorInterface;
 use App\Shared\Cache\Contracts\ResponseCacheInvalidatorInterface;
 
 class SoftDeleteFilesAction
@@ -22,6 +23,7 @@ class SoftDeleteFilesAction
         private readonly ActivityLoggerInterface $activityLogger,
         private readonly ResponseCacheInvalidatorInterface $cacheInvalidator,
         private readonly ArchiveFolderAccessGuard $accessGuard = new ArchiveFolderAccessGuard,
+        private readonly ?SharedLinkInvalidatorInterface $sharedLinkInvalidator = null,
     ) {}
 
     /**
@@ -56,6 +58,8 @@ class SoftDeleteFilesAction
         }
 
         $deletedCount = $this->fileRepository->softDeleteFiles($uniqueFileIds, $actor?->id);
+
+        $this->sharedLinkInvalidator?->revokeForFiles($uniqueFileIds, $actor?->id);
 
         $this->cacheInvalidator->clear();
 

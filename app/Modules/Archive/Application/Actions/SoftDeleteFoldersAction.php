@@ -17,6 +17,7 @@ use App\Modules\Archive\Domain\Services\ArchiveFolderAccessGuard;
 use App\Shared\ActivityLog\Contracts\ActivityLoggerInterface;
 use App\Shared\ActivityLog\DTOs\RecordActivityDTO;
 use App\Shared\ActivityLog\Enums\ActivityEvent;
+use App\Shared\Archive\Contracts\SharedLinkInvalidatorInterface;
 use App\Shared\Cache\Contracts\ResponseCacheInvalidatorInterface;
 
 class SoftDeleteFoldersAction
@@ -28,6 +29,7 @@ class SoftDeleteFoldersAction
         private readonly ActivityLoggerInterface $activityLogger,
         private readonly ResponseCacheInvalidatorInterface $cacheInvalidator,
         private readonly ArchiveFolderAccessGuard $accessGuard = new ArchiveFolderAccessGuard,
+        private readonly ?SharedLinkInvalidatorInterface $sharedLinkInvalidator = null,
     ) {}
 
     /**
@@ -131,6 +133,8 @@ class SoftDeleteFoldersAction
 
             $deletedSubfoldersCount += $counts['deleted_subfolders_count'];
             $deletedFilesCount += $counts['deleted_files_count'];
+
+            $this->sharedLinkInvalidator?->revokeForFolders($subtreesById[$folderId], $actor?->id);
 
             $this->activityLogger->record(new RecordActivityDTO(
                 logName: 'archive',

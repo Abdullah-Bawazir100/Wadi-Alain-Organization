@@ -17,6 +17,7 @@ use App\Modules\RecycleBin\Domain\Services\RecycleBinAccessGuard;
 use App\Shared\ActivityLog\Contracts\ActivityLoggerInterface;
 use App\Shared\ActivityLog\DTOs\RecordActivityDTO;
 use App\Shared\ActivityLog\Enums\ActivityEvent;
+use App\Shared\Archive\Contracts\SharedLinkInvalidatorInterface;
 use App\Shared\Cache\Contracts\ResponseCacheInvalidatorInterface;
 
 class ForceDeleteFoldersAction
@@ -29,6 +30,7 @@ class ForceDeleteFoldersAction
         private readonly ActivityLoggerInterface $activityLogger,
         private readonly ResponseCacheInvalidatorInterface $cacheInvalidator,
         private readonly RecycleBinAccessGuard $accessGuard = new RecycleBinAccessGuard,
+        private readonly ?SharedLinkInvalidatorInterface $sharedLinkInvalidator = null,
     ) {}
 
     /**
@@ -147,6 +149,9 @@ class ForceDeleteFoldersAction
 
         // Step 2: Permanently delete files and folders bottom-up from the database.
         $this->recycleBinRepository->forceDeleteFoldersAndFiles($fileIds, $allBottomUpFolderIds);
+
+        $this->sharedLinkInvalidator?->purgeForFolders($allBottomUpFolderIds);
+        $this->sharedLinkInvalidator?->purgeForFiles($fileIds);
 
         $this->cacheInvalidator->clear();
 

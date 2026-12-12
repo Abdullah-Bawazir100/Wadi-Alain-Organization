@@ -406,7 +406,7 @@ class S3ArchiveCloudStorage implements ArchiveCloudStorageInterface
         }
     }
 
-    public function temporaryViewUrl(string $storageKey, ?string $responseMimeType = null): ?string
+    public function temporaryViewUrl(string $storageKey, ?string $responseMimeType = null, ?int $ttlMinutes = null): ?string
     {
         $options = [
             'ResponseCacheControl' => 'private, max-age=1800',
@@ -419,10 +419,12 @@ class S3ArchiveCloudStorage implements ArchiveCloudStorageInterface
             $options['ResponseContentDisposition'] = 'inline';
         }
 
+        $effectiveTtl = $ttlMinutes !== null ? max(1, $ttlMinutes) : $this->signedUrlTtlMinutes();
+
         try {
             return $this->archiveDisk()->temporaryUrl(
                 $storageKey,
-                now()->addMinutes($this->signedUrlTtlMinutes()),
+                now()->addMinutes($effectiveTtl),
                 $options
             );
         } catch (Throwable) {
@@ -430,7 +432,7 @@ class S3ArchiveCloudStorage implements ArchiveCloudStorageInterface
         }
     }
 
-    public function temporaryDownloadUrl(string $storageKey, string $originalName): ?string
+    public function temporaryDownloadUrl(string $storageKey, string $originalName, ?int $ttlMinutes = null): ?string
     {
         $safeAscii = Str::ascii($originalName) ?: 'download';
         $safeAscii = str_replace(['"', '\\', '/'], '_', $safeAscii);
@@ -439,11 +441,12 @@ class S3ArchiveCloudStorage implements ArchiveCloudStorageInterface
             $safeAscii,
             rawurlencode($originalName)
         );
+        $effectiveTtl = $ttlMinutes !== null ? max(1, $ttlMinutes) : $this->signedUrlTtlMinutes();
 
         try {
             return $this->archiveDisk()->temporaryUrl(
                 $storageKey,
-                now()->addMinutes($this->signedUrlTtlMinutes()),
+                now()->addMinutes($effectiveTtl),
                 ['ResponseContentDisposition' => $disposition]
             );
         } catch (Throwable) {

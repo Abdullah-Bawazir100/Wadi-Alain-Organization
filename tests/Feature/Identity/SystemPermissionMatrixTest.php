@@ -221,6 +221,15 @@ class SystemPermissionMatrixTest extends TestCase
                 ['DELETE', '/api/v1/recycle-bin/files', []],
                 ['DELETE', '/api/v1/recycle-bin/empty'],
             ],
+
+            // Shared Links (Unified permission)
+            SystemPermission::SHARED_LINKS_MANAGE->value => [
+                ['GET', '/api/v1/shares'],
+                ['POST', '/api/v1/shares', []],
+                ['PATCH', '/api/v1/shares/00000000-0000-0000-0000-000000000000', []],
+                ['PUT', '/api/v1/shares/00000000-0000-0000-0000-000000000000', []],
+                ['DELETE', '/api/v1/shares/00000000-0000-0000-0000-000000000000'],
+            ],
         ];
 
         // Ensure every single SystemPermission enum case is represented in this matrix
