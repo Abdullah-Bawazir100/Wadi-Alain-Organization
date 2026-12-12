@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\User;
+use App\Shared\Mail\Services\GatewayOtpEmailSender;
 use App\Shared\Mail\Services\LaravelMailOtpEmailSender;
 
 return [
@@ -127,8 +128,9 @@ return [
     ],
 
     'password_reset_otp' => [
-        'sender_driver' => (string) env('AUTH_OTP_SENDER_DRIVER', 'laravel_mail'),
+        'sender_driver' => (string) env('AUTH_OTP_SENDER_DRIVER', 'email_gateway'),
         'sender_drivers' => [
+            'email_gateway' => GatewayOtpEmailSender::class,
             'laravel_mail' => LaravelMailOtpEmailSender::class,
         ],
         'expose_code_in_response' => (bool) env('AUTH_OTP_EXPOSE_CODE', true),

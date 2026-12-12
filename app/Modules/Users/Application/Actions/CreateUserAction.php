@@ -8,7 +8,9 @@ use App\Modules\Identity\Domain\Services\SuperAdminGuard;
 use App\Modules\Users\Application\DTOs\CreatedUserResultDTO;
 use App\Modules\Users\Application\DTOs\CreateUserDTO;
 use App\Modules\Users\Application\Services\DefaultPasswordGenerator;
+use App\Modules\Users\Domain\Contracts\UserCredentialsDispatcherInterface;
 use App\Modules\Users\Domain\Repositories\UserRepositoryInterface;
+use App\Shared\Mail\DTOs\UserCredentialsEmailDTO;
 use App\Shared\Storage\Contracts\FileStorageInterface;
 use Throwable;
 
@@ -18,6 +20,7 @@ class CreateUserAction
         private readonly UserRepositoryInterface $userRepository,
         private readonly DefaultPasswordGenerator $passwordGenerator,
         private readonly FileStorageInterface $fileStorage,
+        private readonly UserCredentialsDispatcherInterface $credentialsDispatcher,
         private readonly SuperAdminGuard $superAdminGuard = new SuperAdminGuard,
     ) {}
 
@@ -47,9 +50,24 @@ class CreateUserAction
             throw $exception;
         }
 
+        $credentialsEmailQueued = false;
+
+        if (is_string($user->email) && trim($user->email) !== '') {
+            $this->credentialsDispatcher->dispatch(new UserCredentialsEmailDTO(
+                recipientEmail: trim($user->email),
+                recipientName: (string) $user->name,
+                userName: (string) $user->user_name,
+                temporaryPassword: $temporaryPassword,
+                mustChangePassword: (bool) $user->must_change_password,
+            ));
+
+            $credentialsEmailQueued = true;
+        }
+
         return new CreatedUserResultDTO(
             user: $user,
             temporaryPassword: $temporaryPassword,
+            credentialsEmailQueued: $credentialsEmailQueued,
         );
     }
 }
