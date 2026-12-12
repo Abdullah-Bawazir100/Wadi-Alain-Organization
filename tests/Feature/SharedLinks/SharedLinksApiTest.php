@@ -14,6 +14,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
 use Spatie\Activitylog\Models\Activity;
+use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
@@ -356,36 +357,61 @@ class SharedLinksApiTest extends TestCase
         ])->assertStatus(429);
     }
 
-    public function test_unified_permission_department_scoping_settings_and_spatie_integrity(): void
+    public function test_separated_permissions_smart_scoping_settings_and_spatie_integrity(): void
     {
         Storage::fake('s3');
         config(['filesystems.archive_root_folder' => 'wadi-alain-archive']);
 
+        // Legacy permission in DB should be cleaned up automatically when running RolesAndPermissionsSeeder
+        Permission::query()->create([
+            'name' => 'shared-links.manage',
+            'guard_name' => SystemPermission::GUARD,
+            'group' => 'shared_links',
+            'label' => 'قديم',
+        ]);
+
         $this->seed(RolesAndPermissionsSeeder::class);
+        $this->assertDatabaseMissing('permissions', ['name' => 'shared-links.manage']);
+
         $this->actingAsSuperAdmin();
         $this->seed(ArchiveRootFolderSeeder::class);
 
-        $shareRole = Role::query()->create([
-            'name' => 'hr_share_role',
-            'label' => 'مشارك الموارد',
+        $createOnlyRole = Role::query()->create([
+            'name' => 'hr_share_creator_only',
+            'label' => 'منشئ روابط فقط',
             'is_system' => false,
             'is_template' => false,
             'guard_name' => SystemPermission::GUARD,
         ]);
-        $shareRole->givePermissionTo([
+        $createOnlyRole->givePermissionTo([
             SystemPermission::ARCHIVE_VIEW->value,
-            SystemPermission::SHARED_LINKS_MANAGE->value,
+            SystemPermission::SHARED_LINKS_CREATE->value,
         ]);
 
-        $viewOnlyArchiveRole = Role::query()->create([
-            'name' => 'archive_reader_only',
-            'label' => 'مستعرض أرشيف فقط',
+        $employeeManageOwnRole = Role::query()->create([
+            'name' => 'hr_share_employee',
+            'label' => 'موظف مشاركة (روابطه فقط)',
             'is_system' => false,
             'is_template' => false,
             'guard_name' => SystemPermission::GUARD,
         ]);
-        $viewOnlyArchiveRole->givePermissionTo([
+        $employeeManageOwnRole->givePermissionTo([
             SystemPermission::ARCHIVE_VIEW->value,
+            SystemPermission::SHARED_LINKS_CREATE->value,
+            SystemPermission::SHARED_LINKS_UPDATE->value,
+            SystemPermission::SHARED_LINKS_REVOKE->value,
+        ]);
+
+        $adminViewOnlyRole = Role::query()->create([
+            'name' => 'hr_share_viewer_admin',
+            'label' => 'مشرف عرض كل روابط القسم',
+            'is_system' => false,
+            'is_template' => false,
+            'guard_name' => SystemPermission::GUARD,
+        ]);
+        $adminViewOnlyRole->givePermissionTo([
+            SystemPermission::ARCHIVE_VIEW->value,
+            SystemPermission::SHARED_LINKS_VIEW->value,
         ]);
 
         $rootFolder = Folder::query()->whereNull('parent_id')->where('name', 'wadi-alain-archive')->firstOrFail();
@@ -409,32 +435,44 @@ class SharedLinksApiTest extends TestCase
             ->assertJsonPath('data.share_default_duration_hours', 120)
             ->assertJsonPath('data.share_download_url_ttl_minutes', 5);
 
-        // Super Admin creates a share inside IT (outside HR user's department)
+        // Super Admin creates 1 link in HR (to test same-dept visibility separation) & 1 link in IT
+        $adminHrShareUuid = (string) $this->postJson('/api/v1/shares', [
+            'resource_type' => 'folder',
+            'resource_id' => $hrSub,
+            'title' => 'رابط المشرف في HR',
+        ])->assertCreated()->json('data.id');
+
         $itShareUuid = (string) $this->postJson('/api/v1/shares', [
             'resource_type' => 'folder',
             'resource_id' => $itSub,
+            'title' => 'رابط IT',
         ])->assertCreated()->json('data.id');
 
-        // User without shared-links.manage is denied (403) on all share endpoints
-        $reader = User::factory()->active()->forDepartment(Department::findOrFail($hrDeptId))->create([
+        // 1. User with `shared-links.create` ONLY can create, but is denied GET/PATCH/DELETE (403)
+        $creatorOnly = User::factory()->active()->forDepartment(Department::findOrFail($hrDeptId))->create([
             'must_change_password' => false,
         ]);
-        $reader->assignRole($viewOnlyArchiveRole);
-        Sanctum::actingAs($reader->fresh(), ['*']);
+        $creatorOnly->assignRole($createOnlyRole);
+        Sanctum::actingAs($creatorOnly->fresh(), ['*']);
 
         $this->getJson('/api/v1/shares')->assertForbidden();
-        $this->postJson('/api/v1/shares', ['resource_type' => 'folder', 'resource_id' => $hrSub])->assertForbidden();
-        $this->patchJson("/api/v1/shares/{$itShareUuid}", ['title' => 'x'])->assertForbidden();
-        $this->deleteJson("/api/v1/shares/{$itShareUuid}")->assertForbidden();
+        $creatorShareUuid = (string) $this->postJson('/api/v1/shares', [
+            'resource_type' => 'folder',
+            'resource_id' => $hrSub,
+        ])->assertCreated()->json('data.id');
+        $this->patchJson("/api/v1/shares/{$creatorShareUuid}", ['title' => 'x'])->assertForbidden();
+        $this->deleteJson("/api/v1/shares/{$creatorShareUuid}")->assertForbidden();
 
-        // HR user with unified permission `shared-links.manage`
-        $hrUser = User::factory()->active()->forDepartment(Department::findOrFail($hrDeptId))->create([
+        // 2. Employee WITHOUT `shared-links.view`, WITH create + update + revoke:
+        //    - Can share HR & General folders, blocked from Root & IT
+        //    - Sees ONLY own links (NOT admin's or creatorOnly's links in HR!)
+        //    - Can update/revoke ONLY own links (blocked 403 on colleagues' HR links & IT links)
+        $hrEmployee = User::factory()->active()->forDepartment(Department::findOrFail($hrDeptId))->create([
             'must_change_password' => false,
         ]);
-        $hrUser->assignRole($shareRole);
-        Sanctum::actingAs($hrUser->fresh(), ['*']);
+        $hrEmployee->assignRole($employeeManageOwnRole);
+        Sanctum::actingAs($hrEmployee->fresh(), ['*']);
 
-        // Cannot share Root folder or IT department folder
         $this->postJson('/api/v1/shares', [
             'resource_type' => 'folder',
             'resource_id' => $rootFolder->id,
@@ -447,7 +485,6 @@ class SharedLinksApiTest extends TestCase
         ])->assertForbidden()
             ->assertJsonPath('errors.code', 'ARCHIVE_DEPARTMENT_FORBIDDEN');
 
-        // Can share HR subfolder & General folder freely (arbitrary duration OR defaults to 120h from settings)
         $hrShareRes = $this->postJson('/api/v1/shares', [
             'resource_type' => 'folder',
             'resource_id' => $hrSub,
@@ -461,34 +498,69 @@ class SharedLinksApiTest extends TestCase
             'duration_hours' => 75,
         ])->assertCreated();
 
-        // Verify default duration 120h was applied
+        // Default duration 120h was applied when duration_hours was omitted
         $hrShareDb = SharedLink::query()->where('uuid', $hrShareUuid)->firstOrFail();
         $this->assertSame(120, (int) round(now()->diffInHours($hrShareDb->expires_at)));
 
-        // Verify updated org branding on Blade portal
+        // Blade portal shows updated institutional branding
         auth()->forgetGuards();
         $this->withoutToken()->get("/share/{$hrToken}")
             ->assertOk()
             ->assertSee('أرشيف وادي العين')
             ->assertSee('بوابة المشاركة المؤسسية');
 
-        // HR user index shows HR + General shares (2), NOT IT department share
-        Sanctum::actingAs($hrUser->fresh(), ['*']);
+        // Without `shared-links.view`, HR employee sees ONLY their own 2 links!
+        Sanctum::actingAs($hrEmployee->fresh(), ['*']);
         $this->getJson('/api/v1/shares')
             ->assertOk()
             ->assertJsonPath('meta.total', 2);
 
-        // Cannot update or revoke IT share (outside department)
+        // Cannot update or revoke Admin's HR link or IT link without `shared-links.view`
+        $this->patchJson("/api/v1/shares/{$adminHrShareUuid}", ['duration_hours' => 10])->assertForbidden();
+        $this->deleteJson("/api/v1/shares/{$adminHrShareUuid}")->assertForbidden();
         $this->patchJson("/api/v1/shares/{$itShareUuid}", ['duration_hours' => 10])->assertForbidden();
         $this->deleteJson("/api/v1/shares/{$itShareUuid}")->assertForbidden();
 
-        // Can update and permanently revoke own department share
+        // CAN update and permanently revoke OWN link
         $this->patchJson("/api/v1/shares/{$hrShareUuid}", ['duration_hours' => 15, 'title' => 'رابط محدث'])->assertOk();
         $this->deleteJson("/api/v1/shares/{$hrShareUuid}")->assertOk()->assertJsonPath('data.status', 'revoked');
 
+        // 3. Supervisor/Admin WITH `shared-links.view` (in HR) sees ALL 4 HR + General links, still NOT IT link, and cannot POST/PATCH/DELETE without those permissions
+        $hrSupervisor = User::factory()->active()->forDepartment(Department::findOrFail($hrDeptId))->create([
+            'must_change_password' => false,
+        ]);
+        $hrSupervisor->assignRole($adminViewOnlyRole);
+        Sanctum::actingAs($hrSupervisor->fresh(), ['*']);
+
+        $this->getJson('/api/v1/shares')
+            ->assertOk()
+            ->assertJsonPath('meta.total', 4);
+        $this->postJson('/api/v1/shares', ['resource_type' => 'folder', 'resource_id' => $hrSub])->assertForbidden();
+        $this->patchJson("/api/v1/shares/{$adminHrShareUuid}", ['title' => 'blocked'])->assertForbidden();
+        $this->deleteJson("/api/v1/shares/{$adminHrShareUuid}")->assertForbidden();
+
+        // Giving supervisor `shared-links.view` + `update` + `revoke` allows managing colleague's HR link (but NEVER IT link)
+        $hrSupervisor->givePermissionTo([
+            SystemPermission::SHARED_LINKS_UPDATE->value,
+            SystemPermission::SHARED_LINKS_REVOKE->value,
+        ]);
+        Sanctum::actingAs($hrSupervisor->fresh(), ['*']);
+
+        $this->patchJson("/api/v1/shares/{$creatorShareUuid}", ['title' => 'تعديل مشرف القسم'])->assertOk();
+        $this->deleteJson("/api/v1/shares/{$creatorShareUuid}")->assertOk()->assertJsonPath('data.status', 'revoked');
+        $this->patchJson("/api/v1/shares/{$itShareUuid}", ['title' => 'blocked-it'])->assertForbidden();
+
+        // 4. Super Admin sees all 5 links across ALL departments (HR + General + IT)
+        $this->actingAsSuperAdmin();
+        $this->getJson('/api/v1/shares')
+            ->assertOk()
+            ->assertJsonPath('meta.total', 5);
+
         // Spatie permissions preserved cleanly
-        $this->assertTrue($hrUser->fresh()->hasPermissionTo(SystemPermission::ARCHIVE_VIEW->value));
-        $this->assertTrue($hrUser->fresh()->hasPermissionTo(SystemPermission::SHARED_LINKS_MANAGE->value));
+        $this->assertTrue($hrEmployee->fresh()->hasPermissionTo(SystemPermission::ARCHIVE_VIEW->value));
+        $this->assertTrue($hrEmployee->fresh()->hasPermissionTo(SystemPermission::SHARED_LINKS_CREATE->value));
+        $this->assertTrue($hrEmployee->fresh()->hasPermissionTo(SystemPermission::SHARED_LINKS_UPDATE->value));
+        $this->assertTrue($hrEmployee->fresh()->hasPermissionTo(SystemPermission::SHARED_LINKS_REVOKE->value));
     }
 
     private function uploadMockedFile(

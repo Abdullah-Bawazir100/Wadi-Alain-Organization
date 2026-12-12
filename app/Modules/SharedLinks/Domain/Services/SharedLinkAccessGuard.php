@@ -34,14 +34,7 @@ class SharedLinkAccessGuard
     public function canViewAllLinks(?User $actor): bool
     {
         return $this->actorHasAnyPermission($actor, [
-            SystemPermission::SHARED_LINKS_MANAGE->value,
-        ]);
-    }
-
-    public function canManageLinks(?User $actor): bool
-    {
-        return $this->actorHasAnyPermission($actor, [
-            SystemPermission::SHARED_LINKS_MANAGE->value,
+            SystemPermission::SHARED_LINKS_VIEW->value,
         ]);
     }
 
@@ -74,19 +67,7 @@ class SharedLinkAccessGuard
      */
     public function assertCanViewLink(?User $actor, SharedLink $link): void
     {
-        if ($actor === null || $this->isSuperAdmin($actor)) {
-            return;
-        }
-
-        $this->assertDepartmentAccessible($actor, $link->department_id !== null ? (int) $link->department_id : null);
-
-        if ($this->canViewAllLinks($actor)) {
-            return;
-        }
-
-        if ((int) $link->created_by !== (int) $actor->id) {
-            throw ShareOutOfScopeException::unauthorizedShareManagement();
-        }
+        $this->assertScopedPermission($actor, $link);
     }
 
     /**
@@ -94,25 +75,23 @@ class SharedLinkAccessGuard
      */
     public function assertCanRevokeLink(?User $actor, SharedLink $link): void
     {
-        if ($actor === null || $this->isSuperAdmin($actor)) {
-            return;
-        }
-
-        $this->assertDepartmentAccessible($actor, $link->department_id !== null ? (int) $link->department_id : null);
-
-        if ($this->canManageLinks($actor)) {
-            return;
-        }
-
-        if ((int) $link->created_by !== (int) $actor->id) {
-            throw ShareOutOfScopeException::unauthorizedShareManagement();
-        }
+        $this->assertScopedPermission($actor, $link, SystemPermission::SHARED_LINKS_REVOKE->value);
     }
 
     /**
      * @throws ShareOutOfScopeException
      */
-    public function assertCanManageLink(?User $actor, SharedLink $link): void
+    public function assertCanUpdateLink(?User $actor, SharedLink $link): void
+    {
+        $this->assertScopedPermission($actor, $link, SystemPermission::SHARED_LINKS_UPDATE->value);
+    }
+
+    /**
+     * Enforces department scope, optional action permission, and ownership when actor lacks `shared-links.view`.
+     *
+     * @throws ShareOutOfScopeException
+     */
+    private function assertScopedPermission(?User $actor, SharedLink $link, ?string $requiredPermission = null): void
     {
         if ($actor === null || $this->isSuperAdmin($actor)) {
             return;
@@ -120,7 +99,15 @@ class SharedLinkAccessGuard
 
         $this->assertDepartmentAccessible($actor, $link->department_id !== null ? (int) $link->department_id : null);
 
-        if (! $this->canManageLinks($actor)) {
+        if ($requiredPermission !== null && ! $this->actorHasAnyPermission($actor, [$requiredPermission])) {
+            throw ShareOutOfScopeException::unauthorizedShareManagement();
+        }
+
+        if ($this->canViewAllLinks($actor)) {
+            return;
+        }
+
+        if ((int) $link->created_by !== (int) $actor->id) {
             throw ShareOutOfScopeException::unauthorizedShareManagement();
         }
     }

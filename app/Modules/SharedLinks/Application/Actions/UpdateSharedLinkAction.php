@@ -43,7 +43,7 @@ class UpdateSharedLinkAction
             throw new SharedLinkNotFoundException;
         }
 
-        $this->accessGuard->assertCanManageLink($actor, $link);
+        $this->accessGuard->assertCanUpdateLink($actor, $link);
 
         if ($link->isRevoked()) {
             throw new SharedLinkRevokedException('لا يمكن تعديل رابط مشاركة ملغى.');

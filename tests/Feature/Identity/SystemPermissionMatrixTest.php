@@ -222,12 +222,20 @@ class SystemPermissionMatrixTest extends TestCase
                 ['DELETE', '/api/v1/recycle-bin/empty'],
             ],
 
-            // Shared Links (Unified permission)
-            SystemPermission::SHARED_LINKS_MANAGE->value => [
+            // Shared Links (Separated permissions with smart listing)
+            SystemPermission::SHARED_LINKS_VIEW->value => [
                 ['GET', '/api/v1/shares'],
+            ],
+            SystemPermission::SHARED_LINKS_CREATE->value => [
                 ['POST', '/api/v1/shares', []],
+            ],
+            SystemPermission::SHARED_LINKS_UPDATE->value => [
+                ['GET', '/api/v1/shares'],
                 ['PATCH', '/api/v1/shares/00000000-0000-0000-0000-000000000000', []],
                 ['PUT', '/api/v1/shares/00000000-0000-0000-0000-000000000000', []],
+            ],
+            SystemPermission::SHARED_LINKS_REVOKE->value => [
+                ['GET', '/api/v1/shares'],
                 ['DELETE', '/api/v1/shares/00000000-0000-0000-0000-000000000000'],
             ],
         ];

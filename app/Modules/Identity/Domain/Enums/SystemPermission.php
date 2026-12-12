@@ -56,7 +56,10 @@ enum SystemPermission: string
     case RECYCLE_BIN_FORCE_DELETE = 'recycle-bin.force-delete';
 
     // Shared Links Management
-    case SHARED_LINKS_MANAGE = 'shared-links.manage';
+    case SHARED_LINKS_VIEW = 'shared-links.view';
+    case SHARED_LINKS_CREATE = 'shared-links.create';
+    case SHARED_LINKS_UPDATE = 'shared-links.update';
+    case SHARED_LINKS_REVOKE = 'shared-links.revoke';
 
     public const GUARD = 'sanctum';
 
@@ -106,7 +109,10 @@ enum SystemPermission: string
             self::RECYCLE_BIN_RESTORE,
             self::RECYCLE_BIN_FORCE_DELETE => 'recycle_bin',
 
-            self::SHARED_LINKS_MANAGE => 'shared_links',
+            self::SHARED_LINKS_VIEW,
+            self::SHARED_LINKS_CREATE,
+            self::SHARED_LINKS_UPDATE,
+            self::SHARED_LINKS_REVOKE => 'shared_links',
         };
     }
 
@@ -156,7 +162,10 @@ enum SystemPermission: string
             self::RECYCLE_BIN_RESTORE => 'استعادة المحذوفات',
             self::RECYCLE_BIN_FORCE_DELETE => 'الحذف النهائي من سلة المحذوفات',
 
-            self::SHARED_LINKS_MANAGE => 'مشاركة وإدارة الروابط',
+            self::SHARED_LINKS_VIEW => 'عرض جميع روابط المشاركة',
+            self::SHARED_LINKS_CREATE => 'إنشاء رابط مشاركة',
+            self::SHARED_LINKS_UPDATE => 'تعديل روابط المشاركة',
+            self::SHARED_LINKS_REVOKE => 'إلغاء روابط المشاركة',
         };
     }
 
