@@ -96,7 +96,7 @@ interface ArchiveCloudStorageInterface
      */
     public function putObjectContents(string $storageKey, string $contents, string $mimeType = 'image/webp'): void;
 
-    public function temporaryViewUrl(string $storageKey, ?string $responseMimeType = null): ?string;
+    public function temporaryViewUrl(string $storageKey, ?string $responseMimeType = null, ?int $ttlMinutes = null): ?string;
 
-    public function temporaryDownloadUrl(string $storageKey, string $originalName): ?string;
+    public function temporaryDownloadUrl(string $storageKey, string $originalName, ?int $ttlMinutes = null): ?string;
 }

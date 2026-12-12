@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class File extends Model
@@ -75,5 +76,14 @@ class File extends Model
     public function deletedBy(): BelongsTo
     {
         return $this->belongsTo(User::class, 'deleted_by');
+    }
+
+    /**
+     * @return HasMany<SharedLink, $this>
+     */
+    public function sharedLinks(): HasMany
+    {
+        return $this->hasMany(SharedLink::class, 'resource_id')
+            ->where('resource_type', SharedLink::TYPE_FILE);
     }
 }

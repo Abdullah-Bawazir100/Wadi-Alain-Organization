@@ -129,4 +129,13 @@ class Folder extends Model
     {
         return $this->hasMany(File::class, 'folder_id');
     }
+
+    /**
+     * @return HasMany<SharedLink, $this>
+     */
+    public function sharedLinks(): HasMany
+    {
+        return $this->hasMany(SharedLink::class, 'resource_id')
+            ->where('resource_type', SharedLink::TYPE_FOLDER);
+    }
 }

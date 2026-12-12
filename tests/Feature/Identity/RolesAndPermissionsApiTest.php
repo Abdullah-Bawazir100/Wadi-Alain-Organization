@@ -36,7 +36,7 @@ class RolesAndPermissionsApiTest extends TestCase
         $response->assertOk()
             ->assertJsonPath('success', true)
             ->assertJsonPath('message', 'تم جلب الصلاحيات بنجاح.')
-            ->assertJsonCount(8, 'data')
+            ->assertJsonCount(9, 'data')
             ->assertJsonPath('data.0.group', 'users')
             ->assertJsonPath('data.0.label', 'إدارة المستخدمين')
             ->assertJsonPath('data.1.group', 'user_attachments')
@@ -52,7 +52,9 @@ class RolesAndPermissionsApiTest extends TestCase
             ->assertJsonPath('data.6.group', 'archive')
             ->assertJsonPath('data.6.label', 'إدارة الأرشيف')
             ->assertJsonPath('data.7.group', 'recycle_bin')
-            ->assertJsonPath('data.7.label', 'سلة المحذوفات');
+            ->assertJsonPath('data.7.label', 'سلة المحذوفات')
+            ->assertJsonPath('data.8.group', 'shared_links')
+            ->assertJsonPath('data.8.label', 'مشاركة الملفات والمجلدات');
 
         $allPermissionNames = collect($response->json('data'))
             ->flatMap(fn (array $group) => collect($group['permissions'])->pluck('name'))

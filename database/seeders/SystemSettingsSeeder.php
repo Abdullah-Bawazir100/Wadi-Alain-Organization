@@ -14,7 +14,7 @@ class SystemSettingsSeeder extends Seeder
             SystemSetting::query()->firstOrCreate(
                 ['key' => $settingKey->value],
                 [
-                    'value' => (string) $settingKey->defaultInt(),
+                    'value' => $settingKey->defaultRawValue(),
                     'group' => $settingKey->group(),
                 ]
             );

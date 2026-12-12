@@ -74,5 +74,19 @@ class AppServiceProvider extends ServiceProvider
 
             return Limit::perMinute($maxAttempts)->by((string) ($request->user()?->id ?? $request->ip()));
         });
+
+        RateLimiter::for('public-shares', static function (Request $request): Limit {
+            $maxAttempts = max(1, (int) env('PUBLIC_SHARE_RATE_LIMIT_PER_MINUTE', 60));
+
+            return Limit::perMinute($maxAttempts)->by((string) $request->ip());
+        });
+
+        RateLimiter::for('public-share-password', static function (Request $request): Limit {
+            $maxAttempts = max(1, (int) env('PUBLIC_SHARE_PASSWORD_RATE_LIMIT_PER_MINUTE', 5));
+            $token = (string) $request->route('token', '');
+            $tokenFingerprint = $token !== '' ? hash('sha256', $token) : 'unknown';
+
+            return Limit::perMinute($maxAttempts)->by("{$tokenFingerprint}|{$request->ip()}");
+        });
     }
 }

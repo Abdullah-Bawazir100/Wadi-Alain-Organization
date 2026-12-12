@@ -30,16 +30,78 @@ class UpdateSystemSettingsAction
                 'enum' => SettingKey::PASSWORD_MIN_LENGTH,
                 'old' => $current->passwordMinLength,
                 'new' => $dto->passwordMinLength,
+                'stored' => $dto->passwordMinLength !== null ? (string) $dto->passwordMinLength : null,
+                'provided' => $dto->passwordMinLength !== null,
             ],
             SettingKey::LOGIN_MAX_ATTEMPTS->value => [
                 'enum' => SettingKey::LOGIN_MAX_ATTEMPTS,
                 'old' => $current->loginMaxAttempts,
                 'new' => $dto->loginMaxAttempts,
+                'stored' => $dto->loginMaxAttempts !== null ? (string) $dto->loginMaxAttempts : null,
+                'provided' => $dto->loginMaxAttempts !== null,
             ],
             SettingKey::LOGIN_LOCKOUT_MINUTES->value => [
                 'enum' => SettingKey::LOGIN_LOCKOUT_MINUTES,
                 'old' => $current->loginLockoutMinutes,
                 'new' => $dto->loginLockoutMinutes,
+                'stored' => $dto->loginLockoutMinutes !== null ? (string) $dto->loginLockoutMinutes : null,
+                'provided' => $dto->loginLockoutMinutes !== null,
+            ],
+            SettingKey::SHARE_DEFAULT_DURATION_HOURS->value => [
+                'enum' => SettingKey::SHARE_DEFAULT_DURATION_HOURS,
+                'old' => $current->shareDefaultDurationHours,
+                'new' => $dto->shareDefaultDurationHours,
+                'stored' => $dto->shareDefaultDurationHours !== null ? (string) $dto->shareDefaultDurationHours : null,
+                'provided' => $dto->shareDefaultDurationHours !== null,
+            ],
+            SettingKey::SHARE_ALLOWED_DURATIONS_HOURS->value => [
+                'enum' => SettingKey::SHARE_ALLOWED_DURATIONS_HOURS,
+                'old' => $current->shareAllowedDurationsHours,
+                'new' => $dto->shareAllowedDurationsHours,
+                'stored' => $dto->shareAllowedDurationsHours !== null ? (string) json_encode($dto->shareAllowedDurationsHours) : null,
+                'provided' => $dto->shareAllowedDurationsHours !== null,
+            ],
+            SettingKey::SHARE_DOWNLOAD_URL_TTL_MINUTES->value => [
+                'enum' => SettingKey::SHARE_DOWNLOAD_URL_TTL_MINUTES,
+                'old' => $current->shareDownloadUrlTtlMinutes,
+                'new' => $dto->shareDownloadUrlTtlMinutes,
+                'stored' => $dto->shareDownloadUrlTtlMinutes !== null ? (string) $dto->shareDownloadUrlTtlMinutes : null,
+                'provided' => $dto->shareDownloadUrlTtlMinutes !== null,
+            ],
+            SettingKey::SHARE_ALLOW_PASSWORD_PROTECTION->value => [
+                'enum' => SettingKey::SHARE_ALLOW_PASSWORD_PROTECTION,
+                'old' => $current->shareAllowPasswordProtection,
+                'new' => $dto->shareAllowPasswordProtection,
+                'stored' => $dto->shareAllowPasswordProtection !== null ? ($dto->shareAllowPasswordProtection ? '1' : '0') : null,
+                'provided' => $dto->shareAllowPasswordProtection !== null,
+            ],
+            SettingKey::SHARE_ALLOW_DOWNLOAD->value => [
+                'enum' => SettingKey::SHARE_ALLOW_DOWNLOAD,
+                'old' => $current->shareAllowDownload,
+                'new' => $dto->shareAllowDownload,
+                'stored' => $dto->shareAllowDownload !== null ? ($dto->shareAllowDownload ? '1' : '0') : null,
+                'provided' => $dto->shareAllowDownload !== null,
+            ],
+            SettingKey::ORGANIZATION_NAME->value => [
+                'enum' => SettingKey::ORGANIZATION_NAME,
+                'old' => $current->organizationName,
+                'new' => $dto->organizationName,
+                'stored' => $dto->organizationName,
+                'provided' => $dto->organizationName !== null,
+            ],
+            SettingKey::ORGANIZATION_LOGO_URL->value => [
+                'enum' => SettingKey::ORGANIZATION_LOGO_URL,
+                'old' => $current->organizationLogoUrl,
+                'new' => $dto->organizationLogoUrl,
+                'stored' => $dto->organizationLogoUrl,
+                'provided' => $dto->hasOrganizationLogoUrl,
+            ],
+            SettingKey::SHARE_PORTAL_TITLE->value => [
+                'enum' => SettingKey::SHARE_PORTAL_TITLE,
+                'old' => $current->sharePortalTitle,
+                'new' => $dto->sharePortalTitle,
+                'stored' => $dto->sharePortalTitle,
+                'provided' => $dto->sharePortalTitle !== null,
             ],
         ];
 
@@ -49,7 +111,7 @@ class UpdateSystemSettingsAction
         $changedLabels = [];
 
         foreach ($candidates as $key => $candidate) {
-            if ($candidate['new'] === null) {
+            if (! $candidate['provided']) {
                 continue;
             }
 
@@ -57,7 +119,7 @@ class UpdateSystemSettingsAction
             $settingKey = $candidate['enum'];
 
             $toUpsert[$key] = [
-                'value' => (string) $candidate['new'],
+                'value' => $candidate['stored'],
                 'group' => $settingKey->group(),
             ];
 
