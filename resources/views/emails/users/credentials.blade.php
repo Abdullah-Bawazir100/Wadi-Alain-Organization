@@ -4,8 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>بيانات تسجيل الدخول — {{ $organizationName ?? 'مؤسسة وادي العين للتنمية الاجتماعية' }}</title>
+    <link href="https://fonts.googleapis.com/css2?family=Almarai:wght@400;700;800&display=swap" rel="stylesheet">
 </head>
-<body style="margin: 0; padding: 24px 12px; background-color: #f3f6fc; font-family: 'Segoe UI', Tahoma, Arial, sans-serif; direction: rtl; text-align: right; color: #0f172a;">
+<body style="margin: 0; padding: 24px 12px; background-color: #f3f6fc; font-family: 'Almarai', 'Segoe UI', Tahoma, Arial, sans-serif; direction: rtl; text-align: right; color: #0f172a;">
     <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="max-width: 580px; margin: 0 auto; background-color: #ffffff; border-radius: 16px; border: 1px solid #dbe4f3; overflow: hidden; box-shadow: 0 10px 28px rgba(5, 12, 107, 0.08);">
         <tr>
             <td style="padding: 26px 28px; background: linear-gradient(135deg, #050C6B 0%, #102096 100%); color: #ffffff; text-align: center; border-bottom: 4px solid #C89B3C;">

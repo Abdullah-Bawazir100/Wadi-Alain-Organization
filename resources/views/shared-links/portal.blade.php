@@ -4,6 +4,13 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{{ $data['organization']['portal_title'] }} — {{ $data['organization']['name'] }}</title>
+    @if (file_exists(public_path('build/manifest.json')) || file_exists(public_path('hot')))
+        @vite(['resources/css/fonts.css'])
+    @else
+        <link rel="preconnect" href="https://fonts.googleapis.com">
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link href="https://fonts.googleapis.com/css2?family=Almarai:wght@300;400;700;800&display=swap" rel="stylesheet">
+    @endif
     <style>
         :root {
             --brand-primary: #050C6B;
@@ -25,7 +32,7 @@
         * { box-sizing: border-box; }
         body {
             margin: 0;
-            font-family: 'Segoe UI', 'Cairo', Tahoma, Arial, sans-serif;
+            font-family: 'Almarai', 'Segoe UI', Tahoma, Arial, sans-serif;
             background:
                 radial-gradient(circle at 12% 8%, rgba(200, 155, 60, 0.12) 0%, transparent 32%),
                 radial-gradient(circle at 88% 18%, rgba(5, 12, 107, 0.08) 0%, transparent 36%),
