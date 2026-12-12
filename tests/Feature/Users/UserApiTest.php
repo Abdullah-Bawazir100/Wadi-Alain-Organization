@@ -4,10 +4,14 @@ namespace Tests\Feature\Users;
 
 use App\Models\Department;
 use App\Models\User;
+use App\Modules\Users\Application\Jobs\SendUserCredentialsEmailJob;
 use Database\Seeders\AdminUserSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request as HttpClientRequest;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
 use Spatie\Activitylog\Models\Activity;
@@ -885,5 +889,71 @@ class UserApiTest extends TestCase
                 ->where('subject_id', $employee->id)
                 ->exists()
         );
+    }
+
+    public function test_creating_user_queues_credentials_email_and_skips_when_email_missing(): void
+    {
+        Queue::fake();
+
+        $withEmail = $this->postJson('/api/v1/users', [
+            'name' => 'سالم محسن',
+            'phone' => '775551122',
+            'user_name' => 'salem_mohsen',
+            'email' => 'salem.mohsen@gmail.com',
+        ])->assertCreated()
+            ->assertJsonPath('data.credentials_email_queued', true);
+
+        $tempPassword = (string) $withEmail->json('data.temporary_password');
+        $this->assertNotEmpty($tempPassword);
+
+        Queue::assertPushed(SendUserCredentialsEmailJob::class, static function (SendUserCredentialsEmailJob $job) use ($tempPassword): bool {
+            return $job->credentialsMessage->recipientEmail === 'salem.mohsen@gmail.com'
+                && $job->credentialsMessage->userName === 'salem_mohsen'
+                && $job->credentialsMessage->temporaryPassword === $tempPassword;
+        });
+
+        Queue::fake();
+
+        $this->postJson('/api/v1/users', [
+            'name' => 'بدون إيميل',
+            'phone' => '775551199',
+        ])->assertCreated()
+            ->assertJsonPath('data.credentials_email_queued', false);
+
+        Queue::assertNothingPushed();
+    }
+
+    public function test_queued_credentials_job_delivers_login_details_via_resend_http_gateway(): void
+    {
+        config([
+            'email_service.driver' => 'resend',
+            'email_service.resend.api_key' => 're_test_key',
+            'email_service.resend.endpoint' => 'https://api.resend.com/emails',
+            'email_service.from.address' => 'onboarding@resend.dev',
+            'email_service.from.name' => 'مؤسسة وادي العين للتنمية الاجتماعية',
+        ]);
+
+        Http::fake([
+            'https://api.resend.com/emails' => Http::response(['id' => 'resend_cred_001'], 200),
+        ]);
+
+        $created = $this->postJson('/api/v1/users', [
+            'name' => 'نورة محمد',
+            'phone' => '776661133',
+            'user_name' => 'noura_m',
+            'email' => 'noura@gmail.com',
+        ])->assertCreated()
+            ->assertJsonPath('data.credentials_email_queued', true);
+
+        $tempPassword = (string) $created->json('data.temporary_password');
+        $this->assertNotEmpty($tempPassword);
+
+        Http::assertSent(static function (HttpClientRequest $request) use ($tempPassword): bool {
+            return $request->url() === 'https://api.resend.com/emails'
+                && $request->hasHeader('Authorization', 'Bearer re_test_key')
+                && $request['to'] === ['noura@gmail.com']
+                && str_contains((string) $request['html'], 'noura_m')
+                && str_contains((string) $request['html'], $tempPassword);
+        });
     }
 }

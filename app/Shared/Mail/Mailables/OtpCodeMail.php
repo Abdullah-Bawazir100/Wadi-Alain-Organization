@@ -19,13 +19,11 @@ class OtpCodeMail extends Mailable
 
     public function envelope(): Envelope
     {
-        $subject = match ($this->otpMessage->purpose) {
-            'password_reset' => 'رمز استعادة كلمة المرور',
-            default => 'رمز التحقق',
-        };
+        $organizationName = (string) (config('email_service.from.name')
+            ?: config('sharing.organization_name', 'مؤسسة وادي العين للتنمية الاجتماعية'));
 
         return new Envelope(
-            subject: $subject.' - '.config('app.name', 'مؤسسة وادي العين'),
+            subject: self::subjectPrefix($this->otpMessage->purpose).' - '.$organizationName,
         );
     }
 
@@ -33,13 +31,33 @@ class OtpCodeMail extends Mailable
     {
         return new Content(
             view: 'emails.auth.otp-code',
-            with: [
-                'recipientName' => $this->otpMessage->recipientName,
-                'code' => $this->otpMessage->code,
-                'expiresDuration' => $this->otpMessage->expiresDurationArabic(),
-                'expiresInSeconds' => $this->otpMessage->expiresInSeconds,
-                'purpose' => $this->otpMessage->purpose,
-            ],
+            with: self::viewData($this->otpMessage),
         );
+    }
+
+    public static function subjectPrefix(string $purpose): string
+    {
+        return match ($purpose) {
+            'password_reset' => 'رمز استعادة كلمة المرور',
+            default => 'رمز التحقق',
+        };
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    public static function viewData(OtpEmailMessageDTO $message): array
+    {
+        $organizationName = (string) (config('email_service.from.name')
+            ?: config('sharing.organization_name', 'مؤسسة وادي العين للتنمية الاجتماعية'));
+
+        return [
+            'organizationName' => $organizationName,
+            'recipientName' => $message->recipientName,
+            'code' => $message->code,
+            'expiresDuration' => $message->expiresDurationArabic(),
+            'expiresInSeconds' => $message->expiresInSeconds,
+            'purpose' => $message->purpose,
+        ];
     }
 }

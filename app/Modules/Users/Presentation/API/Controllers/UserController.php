@@ -127,6 +127,7 @@ class UserController extends Controller
             data: [
                 'user' => new UserResource($result->user),
                 'temporary_password' => $result->temporaryPassword,
+                'credentials_email_queued' => $result->credentialsEmailQueued,
             ],
             message: 'تم إنشاء المستخدم بنجاح.',
             statusCode: 201
