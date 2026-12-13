@@ -45,8 +45,8 @@ return [
     'portal_title' => env('SHARE_PORTAL_TITLE', 'بوابة مشاركة الملفات الآمنة'),
 
     'brand_colors' => [
-        'primary' => '#050C6B',
-        'secondary' => '#C89B3C',
+        'primary' => '#020066',
+        'secondary' => '#cd9933',
     ],
 
 ];

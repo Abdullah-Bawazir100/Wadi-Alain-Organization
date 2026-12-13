@@ -32,8 +32,8 @@ class SharePortalBrandingResolver
             'logo_url' => $logoUrl,
             'portal_title' => $this->settings->sharePortalTitle(),
             'colors' => [
-                'primary' => (string) ($colors['primary'] ?? '#050C6B'),
-                'secondary' => (string) ($colors['secondary'] ?? '#C89B3C'),
+                'primary' => (string) ($colors['primary'] ?? '#020066'),
+                'secondary' => (string) ($colors['secondary'] ?? '#cd9933'),
             ],
         ];
     }
