@@ -16,6 +16,10 @@ if ((bool) config('sharing.web_preview_enabled', true)) {
                 ->name('public.share.web.show')
                 ->middleware('throttle:public-shares');
 
+            Route::get('{token}/live', [PublicShareWebController::class, 'live'])
+                ->name('public.share.web.live')
+                ->middleware('throttle:public-share-live');
+
             Route::post('{token}/verify-password', [PublicShareWebController::class, 'verifyPassword'])
                 ->name('public.share.web.verify-password')
                 ->middleware('throttle:public-share-password');

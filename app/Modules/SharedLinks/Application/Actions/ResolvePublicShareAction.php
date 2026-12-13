@@ -48,6 +48,7 @@ class ResolvePublicShareAction
         string $plainToken,
         ?string $unlockToken = null,
         ?PublicShareFolderFilterDTO $filter = null,
+        bool $recordAccess = true,
     ): array {
         $link = $this->scopeResolver->resolveLinkRecord($plainToken);
         $branding = $this->brandingResolver->branding();
@@ -84,7 +85,9 @@ class ResolvePublicShareAction
             $children = $this->sharedLinkRepository->getActiveChildFolders((int) $resolved['folder']->id, $effectiveFilter->search);
             $files = $this->sharedLinkRepository->paginateActiveFilesInFolder((int) $resolved['folder']->id, $effectiveFilter);
 
-            $this->recordShareAccess($link);
+            if ($recordAccess) {
+                $this->recordShareAccess($link);
+            }
 
             return [
                 'organization' => $branding,
@@ -101,7 +104,10 @@ class ResolvePublicShareAction
         }
 
         $resolvedFile = $this->scopeResolver->resolveScopedFile($link, (int) $link->resource_id);
-        $this->recordShareAccess($link);
+
+        if ($recordAccess) {
+            $this->recordShareAccess($link);
+        }
 
         return [
             'organization' => $branding,

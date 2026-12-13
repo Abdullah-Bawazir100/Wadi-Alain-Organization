@@ -109,5 +109,13 @@ class AppServiceProvider extends ServiceProvider
 
             return Limit::perMinute($maxAttempts)->by("{$tokenFingerprint}|{$request->ip()}");
         });
+
+        RateLimiter::for('public-share-live', static function (Request $request): Limit {
+            $maxAttempts = max(60, (int) env('PUBLIC_SHARE_LIVE_RATE_LIMIT_PER_MINUTE', 180));
+            $token = (string) $request->route('token', '');
+            $tokenFingerprint = $token !== '' ? hash('sha256', $token) : 'unknown';
+
+            return Limit::perMinute($maxAttempts)->by("{$tokenFingerprint}|{$request->ip()}");
+        });
     }
 }

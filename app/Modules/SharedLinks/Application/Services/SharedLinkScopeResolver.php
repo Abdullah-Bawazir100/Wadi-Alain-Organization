@@ -47,7 +47,7 @@ class SharedLinkScopeResolver
      * @throws SharedLinkExpiredException
      * @throws SharedResourceUnavailableException
      */
-    public function resolveLinkRecord(string $plainToken): SharedLink
+    public function resolveLinkRecord(string $plainToken, bool $logExpiredAttempt = true): SharedLink
     {
         $tokenHash = $this->tokenGenerator->hashToken($plainToken);
         $link = $this->sharedLinkRepository->findByTokenHash($tokenHash);
@@ -61,17 +61,19 @@ class SharedLinkScopeResolver
         }
 
         if ($link->isExpired()) {
-            $this->activityLogger->record(new RecordActivityDTO(
-                logName: 'shared_links',
-                event: ActivityEvent::SHARED_LINK_EXPIRED_ATTEMPT->value,
-                description: 'محاولة فتح رابط مشاركة منتهي الصلاحية.',
-                subject: $link,
-                properties: [
-                    'shared_link_uuid' => $link->uuid,
-                    'resource_type' => $link->resource_type,
-                    'resource_id' => $link->resource_id,
-                ],
-            ));
+            if ($logExpiredAttempt) {
+                $this->activityLogger->record(new RecordActivityDTO(
+                    logName: 'shared_links',
+                    event: ActivityEvent::SHARED_LINK_EXPIRED_ATTEMPT->value,
+                    description: 'محاولة فتح رابط مشاركة منتهي الصلاحية.',
+                    subject: $link,
+                    properties: [
+                        'shared_link_uuid' => $link->uuid,
+                        'resource_type' => $link->resource_type,
+                        'resource_id' => $link->resource_id,
+                    ],
+                ));
+            }
 
             throw new SharedLinkExpiredException;
         }
@@ -114,24 +116,30 @@ class SharedLinkScopeResolver
      *
      * @throws ShareOutOfScopeException
      */
-    public function resolveScopedFolder(SharedLink $link, int $folderId): array
+    public function resolveScopedFolder(SharedLink $link, int $folderId, bool $logUnauthorized = true): array
     {
         if ($link->resource_type !== ShareResourceType::FOLDER->value) {
-            $this->recordUnauthorizedAttempt($link, 'folder', $folderId);
+            if ($logUnauthorized) {
+                $this->recordUnauthorizedAttempt($link, 'folder', $folderId);
+            }
             throw ShareOutOfScopeException::resourceOutOfShareScope();
         }
 
         $folder = $this->sharedLinkRepository->findActiveFolder($folderId);
 
         if ($folder === null) {
-            $this->recordUnauthorizedAttempt($link, 'folder', $folderId);
+            if ($logUnauthorized) {
+                $this->recordUnauthorizedAttempt($link, 'folder', $folderId);
+            }
             throw ShareOutOfScopeException::resourceOutOfShareScope();
         }
 
         $breadcrumbs = $this->sharedLinkRepository->resolveScopedAncestorChain($folder, (int) $link->resource_id);
 
         if ($breadcrumbs === null) {
-            $this->recordUnauthorizedAttempt($link, 'folder', $folderId);
+            if ($logUnauthorized) {
+                $this->recordUnauthorizedAttempt($link, 'folder', $folderId);
+            }
             throw ShareOutOfScopeException::resourceOutOfShareScope();
         }
 
@@ -148,18 +156,22 @@ class SharedLinkScopeResolver
      *
      * @throws ShareOutOfScopeException
      */
-    public function resolveScopedFile(SharedLink $link, int $fileId): array
+    public function resolveScopedFile(SharedLink $link, int $fileId, bool $logUnauthorized = true): array
     {
         $file = $this->sharedLinkRepository->findActiveFile($fileId);
 
         if ($file === null) {
-            $this->recordUnauthorizedAttempt($link, 'file', $fileId);
+            if ($logUnauthorized) {
+                $this->recordUnauthorizedAttempt($link, 'file', $fileId);
+            }
             throw ShareOutOfScopeException::resourceOutOfShareScope();
         }
 
         if ($link->resource_type === ShareResourceType::FILE->value) {
             if ((int) $file->id !== (int) $link->resource_id) {
-                $this->recordUnauthorizedAttempt($link, 'file', $fileId);
+                if ($logUnauthorized) {
+                    $this->recordUnauthorizedAttempt($link, 'file', $fileId);
+                }
                 throw ShareOutOfScopeException::resourceOutOfShareScope();
             }
 
@@ -172,14 +184,18 @@ class SharedLinkScopeResolver
         $parentFolder = $this->sharedLinkRepository->findActiveFolder((int) $file->folder_id);
 
         if ($parentFolder === null) {
-            $this->recordUnauthorizedAttempt($link, 'file', $fileId);
+            if ($logUnauthorized) {
+                $this->recordUnauthorizedAttempt($link, 'file', $fileId);
+            }
             throw ShareOutOfScopeException::resourceOutOfShareScope();
         }
 
         $breadcrumbs = $this->sharedLinkRepository->resolveScopedAncestorChain($parentFolder, (int) $link->resource_id);
 
         if ($breadcrumbs === null) {
-            $this->recordUnauthorizedAttempt($link, 'file', $fileId);
+            if ($logUnauthorized) {
+                $this->recordUnauthorizedAttempt($link, 'file', $fileId);
+            }
             throw ShareOutOfScopeException::resourceOutOfShareScope();
         }
 

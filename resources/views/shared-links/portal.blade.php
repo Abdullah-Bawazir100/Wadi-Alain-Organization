@@ -545,9 +545,25 @@
         @else
             <span class="wa-pill">للعرض فقط</span>
         @endif
+        <span
+            id="waLiveBadge"
+            class="wa-pill wa-pill-live"
+            title="تحديث تلقائي مباشر لحالة الرابط والمحتويات"
+        >
+            <span class="wa-live-dot" aria-hidden="true"></span>
+            <span id="waLiveBadgeText">مباشر</span>
+        </span>
     @endcomponent
 
-    <main class="portal-main">
+    <main
+        class="portal-main"
+        id="shareLiveMain"
+        data-live-url="{{ $liveState['live_url'] ?? route('public.share.web.live', ['token' => $token]) }}"
+        data-live-version="{{ $liveState['version'] ?? '' }}"
+        data-share-status="{{ $liveState['status'] ?? ($unlocked ? 'active' : 'locked') }}"
+        data-expires-at="{{ $liveState['expires_at'] ?? ($link->expires_at?->toISOString() ?? '') }}"
+        data-server-time="{{ $liveState['server_time'] ?? now()->toISOString() }}"
+    >
         @if (! $unlocked)
             <div class="password-card">
                 <div class="lock-avatar">
@@ -893,6 +909,13 @@
 
     @include('shared-links.partials.footer', ['org' => $org])
 
+    <div id="waLiveToast" class="wa-live-toast" role="status" aria-live="polite" hidden>
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+            <polyline points="20 6 9 17 4 12"/>
+        </svg>
+        <span id="waLiveToastText">تم تحديث المحتويات والصلاحيات تلقائياً</span>
+    </div>
+
     <script>
         function setFilesView(mode) {
             var tableEl = document.getElementById('filesTableContainer');
@@ -919,13 +942,295 @@
             } catch (e) {}
         }
 
-        (function () {
+        function restoreSavedFilesView() {
             try {
                 var saved = localStorage.getItem('wadi_share_view_mode');
                 if (saved === 'table' || saved === 'grid') {
                     setFilesView(saved);
                 }
             } catch (e) {}
+        }
+
+        restoreSavedFilesView();
+
+        (function () {
+            if (window.__wadiShareLiveInitialized) return;
+            window.__wadiShareLiveInitialized = true;
+
+            var POLL_INTERVAL_MS = 3000;
+            var state = {
+                liveUrl: '',
+                version: '',
+                status: 'active',
+                expiresAtMs: null,
+                serverSkewMs: 0,
+                stopped: false,
+                syncInFlight: false,
+                pendingRefresh: false,
+                expiryTriggered: false,
+                toastTimer: null,
+                pollTimer: null,
+                countdownTimer: null
+            };
+
+            function readStateFromDom() {
+                var mainEl = document.getElementById('shareLiveMain');
+                if (!mainEl) {
+                    state.stopped = true;
+                    return false;
+                }
+
+                state.liveUrl = mainEl.getAttribute('data-live-url') || '';
+                state.version = mainEl.getAttribute('data-live-version') || '';
+                state.status = mainEl.getAttribute('data-share-status') || 'active';
+
+                var rawExpires = mainEl.getAttribute('data-expires-at') || '';
+                var parsedExpires = rawExpires ? Date.parse(rawExpires) : NaN;
+                state.expiresAtMs = Number.isFinite(parsedExpires) ? parsedExpires : null;
+                state.expiryTriggered = false;
+
+                var rawServerTime = mainEl.getAttribute('data-server-time') || '';
+                var parsedServer = rawServerTime ? Date.parse(rawServerTime) : NaN;
+                if (Number.isFinite(parsedServer)) {
+                    state.serverSkewMs = parsedServer - Date.now();
+                }
+
+                return state.liveUrl !== '';
+            }
+
+            function setLiveIndicator(reconnecting) {
+                var badge = document.getElementById('waLiveBadge');
+                var textEl = document.getElementById('waLiveBadgeText');
+                if (!badge || !textEl) return;
+
+                if (reconnecting) {
+                    badge.classList.add('is-reconnecting');
+                    textEl.textContent = 'جاري إعادة الاتصال...';
+                } else {
+                    badge.classList.remove('is-reconnecting');
+                    renderCountdown();
+                }
+            }
+
+            function pad2(n) {
+                return n < 10 ? '0' + n : String(n);
+            }
+
+            function renderCountdown() {
+                var textEl = document.getElementById('waLiveBadgeText');
+                var badge = document.getElementById('waLiveBadge');
+                if (!textEl || (badge && badge.classList.contains('is-reconnecting'))) return;
+
+                if (state.expiresAtMs === null) {
+                    textEl.textContent = 'مباشر';
+                    return;
+                }
+
+                var remainingSec = Math.max(0, Math.floor((state.expiresAtMs - (Date.now() + state.serverSkewMs)) / 1000));
+
+                if (remainingSec <= 0) {
+                    textEl.textContent = 'انتهت المدة';
+                    if (!state.expiryTriggered && !state.stopped) {
+                        state.expiryTriggered = true;
+                        syncNow();
+                    }
+                    return;
+                }
+
+                if (remainingSec < 86400) {
+                    var hrs = Math.floor(remainingSec / 3600);
+                    var mins = Math.floor((remainingSec % 3600) / 60);
+                    var secs = remainingSec % 60;
+                    textEl.textContent = 'مباشر · ' + pad2(hrs) + ':' + pad2(mins) + ':' + pad2(secs);
+                } else {
+                    textEl.textContent = 'مباشر';
+                }
+            }
+
+            function showToast(message) {
+                var toast = document.getElementById('waLiveToast');
+                var textEl = document.getElementById('waLiveToastText');
+                if (!toast || !textEl) return;
+
+                textEl.textContent = message || 'تم تحديث المحتويات والصلاحيات تلقائياً';
+                toast.hidden = false;
+
+                if (state.toastTimer) {
+                    clearTimeout(state.toastTimer);
+                }
+                state.toastTimer = setTimeout(function () {
+                    toast.hidden = true;
+                }, 2800);
+            }
+
+            function isTypingInSearch() {
+                var active = document.activeElement;
+                return active && active.tagName === 'INPUT' && active.getAttribute('name') === 'search';
+            }
+
+            function attachSearchHooks() {
+                var searchInput = document.querySelector('input[name="search"]');
+                if (!searchInput || searchInput.dataset.waLiveBound) return;
+                searchInput.dataset.waLiveBound = '1';
+
+                searchInput.addEventListener('blur', function () {
+                    if (state.pendingRefresh && !state.stopped) {
+                        state.pendingRefresh = false;
+                        applyLiveHtmlUpdate('active');
+                    }
+                });
+            }
+
+            async function applyLiveHtmlUpdate(nextStatus) {
+                if (state.stopped) return;
+
+                if (nextStatus === 'active' && isTypingInSearch()) {
+                    state.pendingRefresh = true;
+                    return;
+                }
+
+                try {
+                    var pageRes = await fetch(window.location.href, {
+                        method: 'GET',
+                        credentials: 'same-origin',
+                        cache: 'no-store',
+                        headers: {
+                            'X-Share-Live-Sync': '1',
+                            'Accept': 'text/html'
+                        }
+                    });
+
+                    var html = await pageRes.text();
+                    var doc = new DOMParser().parseFromString(html, 'text/html');
+
+                    var nextHeader = doc.querySelector('header.wa-header');
+                    var currentHeader = document.querySelector('header.wa-header');
+                    var nextMain = doc.querySelector('#shareLiveMain') || doc.querySelector('main');
+                    var currentMain = document.getElementById('shareLiveMain') || document.querySelector('main');
+
+                    if (!nextMain || !currentMain) {
+                        window.location.reload();
+                        return;
+                    }
+
+                    if (doc.title) {
+                        document.title = doc.title;
+                    }
+                    if (nextHeader && currentHeader) {
+                        currentHeader.replaceWith(nextHeader);
+                    }
+                    currentMain.replaceWith(nextMain);
+
+                    if (!doc.querySelector('#shareLiveMain')) {
+                        stopLiveSync();
+                        return;
+                    }
+
+                    readStateFromDom();
+                    restoreSavedFilesView();
+                    attachSearchHooks();
+                    renderCountdown();
+
+                    if (nextStatus === 'locked') {
+                        showToast('تم تفعيل أو تحديث كلمة مرور الرابط');
+                    } else {
+                        showToast('تم تحديث المحتويات والصلاحيات تلقائياً');
+                    }
+                } catch (e) {
+                    setLiveIndicator(true);
+                }
+            }
+
+            function stopLiveSync() {
+                state.stopped = true;
+                if (state.pollTimer) clearInterval(state.pollTimer);
+                if (state.countdownTimer) clearInterval(state.countdownTimer);
+            }
+
+            async function syncNow() {
+                if (state.stopped || state.syncInFlight || !state.liveUrl) return;
+                state.syncInFlight = true;
+
+                try {
+                    var checkUrl = new URL(state.liveUrl, window.location.origin);
+                    if (state.version) {
+                        checkUrl.searchParams.set('v', state.version);
+                    }
+
+                    var res = await fetch(checkUrl.toString(), {
+                        method: 'GET',
+                        credentials: 'same-origin',
+                        cache: 'no-store',
+                        headers: {
+                            'Accept': 'application/json'
+                        }
+                    });
+
+                    if (res.status === 429) {
+                        setLiveIndicator(false);
+                        return;
+                    }
+
+                    if (!res.ok) {
+                        setLiveIndicator(true);
+                        return;
+                    }
+
+                    var json = await res.json();
+                    var payload = json && json.data ? json.data : null;
+                    if (!payload) return;
+
+                    if (payload.server_time) {
+                        var parsedServer = Date.parse(payload.server_time);
+                        if (Number.isFinite(parsedServer)) {
+                            state.serverSkewMs = parsedServer - Date.now();
+                        }
+                    }
+
+                    if (payload.expires_at) {
+                        var parsedExp = Date.parse(payload.expires_at);
+                        state.expiresAtMs = Number.isFinite(parsedExp) ? parsedExp : null;
+                    } else if (payload.status === 'error') {
+                        state.expiresAtMs = null;
+                    }
+
+                    setLiveIndicator(false);
+
+                    if (payload.changed) {
+                        await applyLiveHtmlUpdate(payload.status || 'active');
+                    } else if (payload.status === 'error') {
+                        stopLiveSync();
+                    }
+                } catch (e) {
+                    setLiveIndicator(true);
+                } finally {
+                    state.syncInFlight = false;
+                }
+            }
+
+            if (!readStateFromDom()) return;
+            attachSearchHooks();
+            renderCountdown();
+
+            state.countdownTimer = setInterval(renderCountdown, 1000);
+            state.pollTimer = setInterval(function () {
+                if (!document.hidden) {
+                    syncNow();
+                }
+            }, POLL_INTERVAL_MS);
+
+            document.addEventListener('visibilitychange', function () {
+                if (!document.hidden && !state.stopped) {
+                    renderCountdown();
+                    syncNow();
+                }
+            });
+
+            window.addEventListener('online', function () {
+                if (!state.stopped) {
+                    syncNow();
+                }
+            });
         })();
     </script>
 </body>

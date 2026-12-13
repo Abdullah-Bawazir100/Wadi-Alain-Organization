@@ -604,4 +604,159 @@ class SharedLinksApiTest extends TestCase
 
         return File::findOrFail((int) $confirmRes->json('data.files.0.id'));
     }
+
+    public function test_blade_portal_real_time_live_sync_detects_all_changes_without_inflating_counters(): void
+    {
+        Storage::fake('s3');
+        $this->actingAsSuperAdmin();
+        $this->seed(ArchiveRootFolderSeeder::class);
+
+        $deptId = (int) $this->postJson('/api/v1/departments', ['name' => 'قسم التقنية'])->assertCreated()->json('data.id');
+        $deptMain = Folder::where('department_id', $deptId)->where('parent_id', 1)->firstOrFail();
+
+        $sharedFolderId = (int) $this->postJson('/api/v1/archive/folders', [
+            'name' => 'ملفات البث المباشر',
+            'parent_id' => $deptMain->id,
+        ])->assertCreated()->json('data.id');
+
+        $subFolderId = (int) $this->postJson('/api/v1/archive/folders', [
+            'name' => 'مجلد فرعي',
+            'parent_id' => $sharedFolderId,
+        ])->assertCreated()->json('data.id');
+
+        $initialFile = $this->uploadMockedFile($sharedFolderId, 'initial.pdf', 'application/pdf', 1024);
+
+        $shareRes = $this->postJson('/api/v1/shares', [
+            'resource_type' => 'folder',
+            'resource_id' => $sharedFolderId,
+            'title' => 'مشاركة متزامنة',
+            'duration_hours' => 24,
+            'allow_view' => true,
+            'allow_download' => true,
+        ])->assertCreated();
+
+        $shareId = (string) $shareRes->json('data.id');
+        $token = basename((string) $shareRes->json('data.share_url'));
+
+        // 1. Recipient opens Blade page -> renders live metadata + increments access_count once
+        auth()->forgetGuards();
+        $pageRes = $this->withoutToken()->get("/share/{$token}")
+            ->assertOk()
+            ->assertSee('id="shareLiveMain"', false)
+            ->assertSee('id="waLiveBadge"', false)
+            ->assertSee('initial.pdf');
+
+        preg_match('/data-live-version="([a-f0-9]{64})"/', (string) $pageRes->getContent(), $matches);
+        $this->assertNotEmpty($matches[1] ?? null);
+        $v0 = $matches[1];
+
+        $this->assertSame(1, (int) SharedLink::where('uuid', $shareId)->value('access_count'));
+
+        // 2. Unchanged /live check returns changed=false & does not increment access_count
+        $liveUnchanged = $this->withoutToken()->getJson("/share/{$token}/live?v={$v0}")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'active')
+            ->assertJsonPath('data.changed', false)
+            ->assertJsonPath('data.version', $v0);
+        $this->assertStringContainsString('no-store', (string) $liveUnchanged->headers->get('Cache-Control'));
+        $this->assertSame(1, (int) SharedLink::where('uuid', $shareId)->value('access_count'));
+
+        // 3. Admin uploads a new file -> /live detects changed=true & silent sync keeps access_count=1
+        $this->actingAsSuperAdmin();
+        $addedFile = $this->uploadMockedFile($sharedFolderId, 'added-live.pdf', 'application/pdf', 2048);
+
+        auth()->forgetGuards();
+        $liveAfterUpload = $this->withoutToken()->getJson("/share/{$token}/live?v={$v0}")
+            ->assertOk()
+            ->assertJsonPath('data.status', 'active')
+            ->assertJsonPath('data.changed', true);
+        $v1 = (string) $liveAfterUpload->json('data.version');
+        $this->assertNotSame($v0, $v1);
+
+        $this->withoutToken()
+            ->withHeader('X-Share-Live-Sync', '1')
+            ->get("/share/{$token}")
+            ->assertOk()
+            ->assertSee('added-live.pdf')
+            ->assertSee($v1);
+        $this->assertSame(1, (int) SharedLink::where('uuid', $shareId)->value('access_count'));
+
+        // 4. Admin renames initial file & soft-deletes added file -> /live detects each transition
+        $this->actingAsSuperAdmin();
+        $this->putJson("/api/v1/archive/files/{$initialFile->id}", ['original_name' => 'initial-renamed'])->assertOk();
+
+        auth()->forgetGuards();
+        $liveAfterRename = $this->withoutToken()->getJson("/share/{$token}/live?v={$v1}")
+            ->assertOk()
+            ->assertJsonPath('data.changed', true);
+        $v2 = (string) $liveAfterRename->json('data.version');
+
+        $this->actingAsSuperAdmin();
+        $this->deleteJson('/api/v1/archive/files', ['file_id' => $addedFile->id])->assertOk();
+
+        auth()->forgetGuards();
+        $liveAfterDelete = $this->withoutToken()->getJson("/share/{$token}/live?v={$v2}")
+            ->assertOk()
+            ->assertJsonPath('data.changed', true);
+        $v3 = (string) $liveAfterDelete->json('data.version');
+
+        // Restoring from Recycle Bin also pushes live update immediately
+        $this->actingAsSuperAdmin();
+        $this->postJson('/api/v1/recycle-bin/files/restore', ['file_id' => $addedFile->id])->assertOk();
+
+        auth()->forgetGuards();
+        $liveAfterRestore = $this->withoutToken()->getJson("/share/{$token}/live?v={$v3}")
+            ->assertOk()
+            ->assertJsonPath('data.changed', true);
+        $v4 = (string) $liveAfterRestore->json('data.version');
+
+        // Subfolder live tracking works too, including when a subfolder is moved out of scope
+        $subPage = $this->withoutToken()->get("/share/{$token}/folders/{$subFolderId}")->assertOk();
+        preg_match('/data-live-version="([a-f0-9]{64})"/', (string) $subPage->getContent(), $subMatches);
+        $subVersion = (string) ($subMatches[1] ?? '');
+        $this->assertNotSame('', $subVersion);
+
+        $this->withoutToken()->getJson("/share/{$token}/live?folder={$subFolderId}&v={$subVersion}")
+            ->assertOk()
+            ->assertJsonPath('data.changed', false);
+
+        // 5. Admin disables download & updates title -> /live detects changed=true & allow_download=false
+        $this->actingAsSuperAdmin();
+        $this->patchJson("/api/v1/shares/{$shareId}", [
+            'title' => 'عنوان محدّث لحظياً',
+            'allow_download' => false,
+        ])->assertOk();
+
+        auth()->forgetGuards();
+        $liveAfterPerm = $this->withoutToken()->getJson("/share/{$token}/live?v={$v4}")
+            ->assertOk()
+            ->assertJsonPath('data.changed', true)
+            ->assertJsonPath('data.allow_download', false)
+            ->assertJsonPath('data.title', 'عنوان محدّث لحظياً');
+        $v5 = (string) $liveAfterPerm->json('data.version');
+
+        // 6. Admin enables password protection -> /live transitions immediately to locked
+        $this->actingAsSuperAdmin();
+        $this->patchJson("/api/v1/shares/{$shareId}", [
+            'password' => 'LiveSecret99',
+        ])->assertOk();
+
+        auth()->forgetGuards();
+        $liveAfterLock = $this->withoutToken()->getJson("/share/{$token}/live?v={$v5}")
+            ->assertOk()
+            ->assertJsonPath('data.changed', true)
+            ->assertJsonPath('data.status', 'locked');
+        $v6 = (string) $liveAfterLock->json('data.version');
+
+        // 7. Admin revokes link -> /live transitions immediately to error (revoked)
+        $this->actingAsSuperAdmin();
+        $this->deleteJson("/api/v1/shares/{$shareId}")->assertOk();
+
+        auth()->forgetGuards();
+        $this->withoutToken()->getJson("/share/{$token}/live?v={$v6}")
+            ->assertOk()
+            ->assertJsonPath('data.changed', true)
+            ->assertJsonPath('data.status', 'error')
+            ->assertJsonPath('data.error_code', 'SHARED_LINK_REVOKED');
+    }
 }

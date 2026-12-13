@@ -62,7 +62,7 @@ class SharePortalBrandingResolver
             return $trimmed;
         }
 
-        if (function_exists('asset')) {
+        if (function_exists('app') && app()->bound('url') && function_exists('asset')) {
             return asset(ltrim($trimmed, '/'));
         }
 

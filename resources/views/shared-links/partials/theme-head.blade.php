@@ -401,4 +401,53 @@
             text-align: right;
         }
     }
+
+    /* ── Live Real-Time Status & Toast ── */
+    .wa-pill-live {
+        background: var(--feedback-success-bg);
+        border-color: var(--feedback-success-border);
+        color: var(--feedback-success-fg);
+    }
+    .wa-pill-live.is-reconnecting {
+        background: var(--brand-secondary-subtle);
+        border-color: rgba(205, 153, 51, 0.45);
+        color: var(--text-accent);
+    }
+    .wa-live-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 9999px;
+        background: currentColor;
+        display: inline-block;
+        animation: waLivePulse 1.8s ease-in-out infinite;
+    }
+    @keyframes waLivePulse {
+        0%, 100% { opacity: 1; transform: scale(1); }
+        50% { opacity: 0.4; transform: scale(0.82); }
+    }
+    .wa-live-toast {
+        position: fixed;
+        bottom: 22px;
+        left: 22px;
+        z-index: 60;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 10px 16px;
+        border-radius: 14px;
+        background: var(--brand-primary);
+        color: var(--brand-on-primary);
+        border: 1px solid rgba(205, 153, 51, 0.45);
+        box-shadow: var(--shadow-sm);
+        font-size: 13px;
+        font-weight: 700;
+        animation: waToastIn 0.2s ease-out;
+    }
+    .wa-live-toast[hidden] {
+        display: none;
+    }
+    @keyframes waToastIn {
+        from { opacity: 0; transform: translateY(8px); }
+        to { opacity: 1; transform: translateY(0); }
+    }
 </style>

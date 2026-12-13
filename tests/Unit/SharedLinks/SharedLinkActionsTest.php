@@ -11,12 +11,15 @@ use App\Modules\Archive\Domain\Contracts\ArchiveCloudStorageInterface;
 use App\Modules\Archive\Domain\Exceptions\UnauthorizedDepartmentFolderAccessException;
 use App\Modules\Archive\Domain\Repositories\FileRepositoryInterface;
 use App\Modules\Archive\Domain\Repositories\FolderRepositoryInterface;
+use App\Modules\SharedLinks\Application\Actions\CheckPublicShareLiveStateAction;
 use App\Modules\SharedLinks\Application\Actions\CreateSharedLinkAction;
 use App\Modules\SharedLinks\Application\Actions\GeneratePublicFileDownloadUrlAction;
 use App\Modules\SharedLinks\Application\Actions\UpdateSharedLinkAction;
 use App\Modules\SharedLinks\Application\DTOs\CreateSharedLinkDTO;
+use App\Modules\SharedLinks\Application\DTOs\PublicShareFolderFilterDTO;
 use App\Modules\SharedLinks\Application\DTOs\UpdateSharedLinkDTO;
 use App\Modules\SharedLinks\Application\Services\SharedLinkScopeResolver;
+use App\Modules\SharedLinks\Application\Services\SharePortalBrandingResolver;
 use App\Modules\SharedLinks\Domain\Contracts\ShareTokenGeneratorInterface;
 use App\Modules\SharedLinks\Domain\Enums\ShareResourceType;
 use App\Modules\SharedLinks\Domain\Exceptions\PasswordProtectionDisabledException;
@@ -28,6 +31,7 @@ use App\Modules\SharedLinks\Infrastructure\Security\CryptoShareTokenGenerator;
 use App\Modules\SharedLinks\Infrastructure\Security\HmacShareUnlockTokenService;
 use App\Shared\ActivityLog\Contracts\ActivityLoggerInterface;
 use App\Shared\Settings\Contracts\SharingSettingsProviderInterface;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Carbon;
 use Mockery;
 use Mockery\Adapter\Phpunit\MockeryPHPUnitIntegration;
@@ -304,5 +308,117 @@ class SharedLinkActionsTest extends TestCase
         $this->assertSame('https://s3.signed.example/report.pdf?X-Amz-Expires=600', $result['download_url']);
         $this->assertSame(10, $result['expires_in_minutes']);
         $this->assertSame(600, $result['expires_in_seconds']);
+    }
+
+    public function test_check_public_share_live_state_detects_changes_without_audit_log_spam(): void
+    {
+        $plainToken = str_repeat('d', 64);
+        $tokenHash = hash('sha256', $plainToken);
+
+        $link = new SharedLink;
+        $link->exists = true;
+        $link->setRawAttributes([
+            'id' => 77,
+            'uuid' => '22222222-3333-4444-5555-666666666666',
+            'token_hash' => $tokenHash,
+            'resource_type' => ShareResourceType::FOLDER->value,
+            'resource_id' => 10,
+            'title' => 'مشاركة مباشرة',
+            'allow_view' => true,
+            'allow_download' => true,
+            'expires_at' => Carbon::now()->addHours(12)->toDateTimeString(),
+            'revoked_at' => null,
+            'password_hash' => null,
+        ]);
+
+        $folder = new Folder;
+        $folder->exists = true;
+        $folder->setRawAttributes(['id' => 10, 'name' => 'ملفات 2026', 'parent_id' => 1]);
+
+        $fileOne = new File;
+        $fileOne->exists = true;
+        $fileOne->setRawAttributes([
+            'id' => 50,
+            'original_name' => 'a.pdf',
+            'size' => 1024,
+            'mime_type' => 'application/pdf',
+            'extension' => 'pdf',
+        ]);
+
+        $fileTwo = new File;
+        $fileTwo->exists = true;
+        $fileTwo->setRawAttributes([
+            'id' => 51,
+            'original_name' => 'b.pdf',
+            'size' => 2048,
+            'mime_type' => 'application/pdf',
+            'extension' => 'pdf',
+        ]);
+
+        $repo = Mockery::mock(SharedLinkRepositoryInterface::class);
+        $repo->shouldReceive('findByTokenHash')->with($tokenHash)->andReturn($link);
+        $repo->shouldReceive('findActiveFolder')->with(10)->andReturn($folder);
+        $repo->shouldReceive('resolveScopedAncestorChain')->with($folder, 10)->andReturn([
+            ['id' => 10, 'name' => 'ملفات 2026'],
+        ]);
+        $repo->shouldReceive('getActiveChildFolders')->with(10, null)->andReturn(collect());
+
+        $paginatorOne = new LengthAwarePaginator([$fileOne], 1, 15, 1);
+        $paginatorTwo = new LengthAwarePaginator([$fileOne, $fileTwo], 2, 15, 1);
+
+        $repo->shouldReceive('paginateActiveFilesInFolder')
+            ->times(2)
+            ->with(10, Mockery::type(PublicShareFolderFilterDTO::class))
+            ->andReturn($paginatorOne, $paginatorOne);
+        $repo->shouldReceive('paginateActiveFilesInFolder')
+            ->times(2)
+            ->with(10, Mockery::type(PublicShareFolderFilterDTO::class))
+            ->andReturn($paginatorTwo, $paginatorTwo);
+
+        $tokenGenerator = Mockery::mock(ShareTokenGeneratorInterface::class);
+        $tokenGenerator->shouldReceive('hashToken')->with($plainToken)->andReturn($tokenHash);
+
+        $settings = Mockery::mock(SharingSettingsProviderInterface::class);
+        $settings->shouldReceive('allowDownloadByDefault')->andReturn(true);
+        $settings->shouldReceive('organizationName')->andReturn('مؤسسة وادي العين للتنمية الاجتماعية');
+        $settings->shouldReceive('organizationLogoUrl')->andReturn('/images/organization-logo.jpg');
+        $settings->shouldReceive('sharePortalTitle')->andReturn('بوابة مشاركة الملفات الآمنة');
+
+        $logger = Mockery::mock(ActivityLoggerInterface::class);
+        $logger->shouldNotReceive('record');
+
+        $resolver = new SharedLinkScopeResolver($repo, $tokenGenerator, new HmacShareUnlockTokenService, $logger);
+        $branding = new SharePortalBrandingResolver($settings);
+        $action = new CheckPublicShareLiveStateAction($resolver, $repo, $branding, $settings);
+
+        // 1. Initial state + unchanged heartbeat
+        $initial = $action->execute($plainToken);
+        $this->assertSame('active', $initial['status']);
+        $this->assertFalse($initial['changed']);
+
+        $same = $action->execute($plainToken, null, null, null, $initial['version']);
+        $this->assertFalse($same['changed']);
+        $this->assertSame($initial['version'], $same['version']);
+
+        // 2. New file added -> version changes immediately
+        $afterFileAdded = $action->execute($plainToken, null, null, null, $initial['version']);
+        $this->assertTrue($afterFileAdded['changed']);
+        $this->assertSame('active', $afterFileAdded['status']);
+        $this->assertNotSame($initial['version'], $afterFileAdded['version']);
+
+        // 3. Download disabled -> version changes immediately
+        $link->forceFill(['allow_download' => false]);
+        $afterPermChange = $action->execute($plainToken, null, null, null, $afterFileAdded['version']);
+        $this->assertTrue($afterPermChange['changed']);
+        $this->assertFalse($afterPermChange['allow_download']);
+
+        // 4. Link expires -> returns error status without writing audit log spam
+        $link->setRawAttributes(array_merge($link->getAttributes(), [
+            'expires_at' => Carbon::now()->subMinute()->toDateTimeString(),
+        ]));
+        $afterExpiry = $action->execute($plainToken, null, null, null, $afterPermChange['version']);
+        $this->assertTrue($afterExpiry['changed']);
+        $this->assertSame('error', $afterExpiry['status']);
+        $this->assertSame('SHARED_LINK_EXPIRED', $afterExpiry['error_code']);
     }
 }
