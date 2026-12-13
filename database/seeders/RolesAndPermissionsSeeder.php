@@ -30,6 +30,13 @@ class RolesAndPermissionsSeeder extends Seeder
             );
         }
 
+        // Remove obsolete shared_links permissions superseded by separated cases
+        Permission::query()
+            ->where('guard_name', $guard)
+            ->where('group', 'shared_links')
+            ->whereNotIn('name', SystemPermission::values())
+            ->delete();
+
         $superAdminRole = Role::query()->updateOrCreate(
             [
                 'name' => SystemRole::SUPER_ADMIN->value,

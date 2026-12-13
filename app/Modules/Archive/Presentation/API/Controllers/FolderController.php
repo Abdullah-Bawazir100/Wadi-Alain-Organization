@@ -8,13 +8,16 @@ use App\Modules\Archive\Application\Actions\CreateFolderAction;
 use App\Modules\Archive\Application\Actions\GetFolderDetailsAction;
 use App\Modules\Archive\Application\Actions\ListFoldersAction;
 use App\Modules\Archive\Application\Actions\MoveFolderAction;
+use App\Modules\Archive\Application\Actions\SoftDeleteFoldersAction;
 use App\Modules\Archive\Application\Actions\UpdateFolderAction;
 use App\Modules\Archive\Application\DTOs\CreateFolderDTO;
 use App\Modules\Archive\Application\DTOs\FolderFilterDTO;
 use App\Modules\Archive\Application\DTOs\MoveFolderDTO;
+use App\Modules\Archive\Application\DTOs\SoftDeleteFoldersDTO;
 use App\Modules\Archive\Application\DTOs\UpdateFolderDTO;
 use App\Modules\Archive\Presentation\API\Requests\ListFoldersRequest;
 use App\Modules\Archive\Presentation\API\Requests\MoveFolderRequest;
+use App\Modules\Archive\Presentation\API\Requests\SoftDeleteFoldersRequest;
 use App\Modules\Archive\Presentation\API\Requests\StoreFolderRequest;
 use App\Modules\Archive\Presentation\API\Requests\UpdateFolderRequest;
 use App\Modules\Archive\Presentation\API\Resources\FolderResource;
@@ -32,6 +35,7 @@ class FolderController extends Controller
         private readonly GetFolderDetailsAction $getFolderDetailsAction,
         private readonly UpdateFolderAction $updateFolderAction,
         private readonly MoveFolderAction $moveFolderAction,
+        private readonly SoftDeleteFoldersAction $softDeleteFoldersAction,
     ) {}
 
     public function index(ListFoldersRequest $request): JsonResponse
@@ -117,6 +121,31 @@ class FolderController extends Controller
         return $this->success(
             data: new FolderResource($movedFolder),
             message: 'تم نقل المجلد بنجاح.',
+            statusCode: 200
+        );
+    }
+
+    public function destroy(SoftDeleteFoldersRequest $request): JsonResponse
+    {
+        /** @var User|null $actor */
+        $actor = $request->user();
+
+        /** @var list<int> $folderIds */
+        $folderIds = array_map('intval', (array) $request->validated('folder_ids'));
+
+        $result = $this->softDeleteFoldersAction->execute(
+            new SoftDeleteFoldersDTO(
+                folderIds: $folderIds,
+                confirm: $request->boolean('confirm'),
+            ),
+            $actor,
+        );
+
+        return $this->success(
+            data: $result,
+            message: $result['deleted_folders_count'] === 1
+                ? 'تم نقل المجلد إلى سلة المحذوفات بنجاح.'
+                : 'تم نقل المجلدات إلى سلة المحذوفات بنجاح.',
             statusCode: 200
         );
     }

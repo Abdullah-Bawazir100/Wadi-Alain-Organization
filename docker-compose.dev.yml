@@ -39,6 +39,18 @@ services:
       APP_KEY: ${APP_KEY}
       APP_ENV: local
       APP_DEBUG: "true"
+      APP_URL: ${APP_URL:-http://localhost:8080}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:8080}
+
+      QUEUE_CONNECTION: ${QUEUE_CONNECTION:-database}
+
+      EMAIL_SERVICE_DRIVER: ${EMAIL_SERVICE_DRIVER:-resend}
+      RESEND_API_KEY: ${RESEND_API_KEY}
+      RESEND_API_ENDPOINT: ${RESEND_API_ENDPOINT:-https://api.resend.com/emails}
+      RESEND_TIMEOUT_SECONDS: ${RESEND_TIMEOUT_SECONDS:-10}
+      MAIL_MAILER: ${MAIL_MAILER:-log}
+      MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:-onboarding@resend.dev}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-مؤسسة وادي العين للتنمية الاجتماعية}
 
       REDIS_HOST: redis
       REDIS_PORT: 6379
@@ -48,6 +60,88 @@ services:
       AWS_DEFAULT_REGION: eu-north-1
       AWS_BUCKET: al9wel
       AWS_USE_PATH_STYLE_ENDPOINT: "false"
+      AWS_S3_CONNECT_TIMEOUT: ${AWS_S3_CONNECT_TIMEOUT:-5}
+      AWS_S3_TIMEOUT: ${AWS_S3_TIMEOUT:-20}
+      AWS_S3_FORCE_IPV4: ${AWS_S3_FORCE_IPV4:-true}
+      AWS_S3_RETRIES: ${AWS_S3_RETRIES:-2}
+
+      ORGANIZATION_NAME: ${ORGANIZATION_NAME:-مؤسسة وادي العين للتنمية الاجتماعية}
+      ORGANIZATION_NAME_EN: ${ORGANIZATION_NAME_EN:-WADI AL AIN SOCIAL DEVELOPMENT ORG. (WASDO)}
+      SHARE_PORTAL_TITLE_EN: ${SHARE_PORTAL_TITLE_EN:-Secure File Sharing Portal}
+
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+    networks:
+      - laravel_network
+
+
+  # ==================================================
+  # Laravel Queue Worker (Background Jobs & Emails)
+  # ==================================================
+  queue:
+    build:
+      context: .
+      dockerfile: Dockerfile.MultiStage
+      target: development
+      args:
+        UID: ${UID:-1000}
+        GID: ${GID:-1000}
+        APP_USER: appuser
+
+    user: "${UID:-1000}:${GID:-1000}"
+    container_name: laravel_queue
+    restart: unless-stopped
+
+    working_dir: /var/www/html
+    command: php artisan queue:work --tries=3 --sleep=3 --timeout=60
+
+    volumes:
+      - ./routes:/var/www/html/routes
+      - ./app:/var/www/html/app
+      - ./resources:/var/www/html/resources
+      - ./database:/var/www/html/database
+      - ./config:/var/www/html/config
+      - ./storage:/var/www/html/storage
+      - ./bootstrap:/var/www/html/bootstrap
+
+    environment:
+      DB_CONNECTION: mysql
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_DATABASE: ${DB_DATABASE:-wadi_alain}
+      DB_USERNAME: ${DB_USERNAME:-wadi_user}
+      DB_PASSWORD: ${DB_PASSWORD:-StrongPassword123}
+      APP_KEY: ${APP_KEY}
+      APP_ENV: local
+      APP_DEBUG: "true"
+      APP_URL: ${APP_URL:-http://localhost:8080}
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost:8080}
+
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      QUEUE_CONNECTION: ${QUEUE_CONNECTION:-database}
+
+      EMAIL_SERVICE_DRIVER: ${EMAIL_SERVICE_DRIVER:-resend}
+      RESEND_API_KEY: ${RESEND_API_KEY}
+      RESEND_API_ENDPOINT: ${RESEND_API_ENDPOINT:-https://api.resend.com/emails}
+      RESEND_TIMEOUT_SECONDS: ${RESEND_TIMEOUT_SECONDS:-10}
+      MAIL_MAILER: ${MAIL_MAILER:-log}
+      MAIL_FROM_ADDRESS: ${MAIL_FROM_ADDRESS:-onboarding@resend.dev}
+      MAIL_FROM_NAME: ${MAIL_FROM_NAME:-مؤسسة وادي العين للتنمية الاجتماعية}
+
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY}
+      AWS_DEFAULT_REGION: eu-north-1
+      AWS_BUCKET: al9wel
+      AWS_USE_PATH_STYLE_ENDPOINT: "false"
+      AWS_S3_CONNECT_TIMEOUT: ${AWS_S3_CONNECT_TIMEOUT:-5}
+      AWS_S3_TIMEOUT: ${AWS_S3_TIMEOUT:-20}
+      AWS_S3_FORCE_IPV4: ${AWS_S3_FORCE_IPV4:-true}
+      AWS_S3_RETRIES: ${AWS_S3_RETRIES:-2}
 
       AI_PROVIDER: ${AI_PROVIDER:-groq}
       AI_MODEL: ${AI_MODEL:-openai/gpt-oss-120b}

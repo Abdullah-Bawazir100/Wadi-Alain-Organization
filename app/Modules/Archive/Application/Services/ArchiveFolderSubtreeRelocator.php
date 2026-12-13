@@ -7,8 +7,9 @@ use App\Modules\Archive\Domain\Repositories\FileRepositoryInterface;
 use App\Modules\Archive\Domain\Repositories\FolderRepositoryInterface;
 
 /**
- * Synchronously relocates a folder subtree (nested folders, uploaded files, and companion thumbnails)
- * on AWS S3 and keeps database storage keys aligned whenever a folder or department is moved or renamed.
+ * Synchronously relocates a folder subtree (nested folders, active and trashed uploaded files,
+ * and companion thumbnails) on AWS S3 and keeps database storage keys aligned whenever
+ * a folder or department is moved or renamed.
  */
 class ArchiveFolderSubtreeRelocator
 {
@@ -43,7 +44,18 @@ class ArchiveFolderSubtreeRelocator
             return;
         }
 
-        $files = $fileRepository->getUploadedFilesInFolders($subtreeFolderIds);
+        // Include soft-deleted subfolders & files inside the relocated tree so Recycle Bin objects
+        // are moved cleanly on AWS S3 before deleting the old directory prefix.
+        $allFolderIds = $subtreeFolderIds;
+
+        if ($subtreeFolderIds !== []) {
+            $allFolderIds = array_values(array_unique([
+                ...$subtreeFolderIds,
+                ...$folderRepository->collectSubtreeFolderIdsWithTrashed($subtreeFolderIds[0]),
+            ]));
+        }
+
+        $files = $fileRepository->getUploadedFilesInFoldersWithTrashed($allFolderIds);
 
         foreach ($files as $file) {
             if (! str_starts_with($file->storage_key, $oldPrefix)) {

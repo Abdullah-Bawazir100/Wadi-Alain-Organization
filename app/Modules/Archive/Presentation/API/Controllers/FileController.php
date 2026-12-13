@@ -9,14 +9,17 @@ use App\Modules\Archive\Application\Actions\GeneratePresignedUploadUrlsAction;
 use App\Modules\Archive\Application\Actions\GetFileDetailsAction;
 use App\Modules\Archive\Application\Actions\ListFilesAction;
 use App\Modules\Archive\Application\Actions\MoveFilesAction;
+use App\Modules\Archive\Application\Actions\SoftDeleteFilesAction;
 use App\Modules\Archive\Application\Actions\UpdateFileAction;
 use App\Modules\Archive\Application\DTOs\FileFilterDTO;
 use App\Modules\Archive\Application\DTOs\MoveFilesDTO;
+use App\Modules\Archive\Application\DTOs\SoftDeleteFilesDTO;
 use App\Modules\Archive\Application\DTOs\UpdateFileDTO;
 use App\Modules\Archive\Presentation\API\Requests\ConfirmUploadFilesRequest;
 use App\Modules\Archive\Presentation\API\Requests\ListFilesRequest;
 use App\Modules\Archive\Presentation\API\Requests\MoveFilesRequest;
 use App\Modules\Archive\Presentation\API\Requests\PresignUploadFilesRequest;
+use App\Modules\Archive\Presentation\API\Requests\SoftDeleteFilesRequest;
 use App\Modules\Archive\Presentation\API\Requests\UpdateFileRequest;
 use App\Modules\Archive\Presentation\API\Resources\FileResource;
 use App\Shared\Traits\ApiResponseTrait;
@@ -34,6 +37,7 @@ class FileController extends Controller
         private readonly GetFileDetailsAction $getFileDetailsAction,
         private readonly UpdateFileAction $updateFileAction,
         private readonly MoveFilesAction $moveFilesAction,
+        private readonly SoftDeleteFilesAction $softDeleteFilesAction,
     ) {}
 
     public function index(ListFilesRequest $request): JsonResponse
@@ -144,6 +148,28 @@ class FileController extends Controller
             message: $movedFiles->count() === 1
                 ? 'تم نقل الملف بنجاح.'
                 : 'تم نقل الملفات بنجاح.',
+            statusCode: 200
+        );
+    }
+
+    public function destroy(SoftDeleteFilesRequest $request): JsonResponse
+    {
+        /** @var User|null $actor */
+        $actor = $request->user();
+
+        /** @var list<int> $fileIds */
+        $fileIds = array_map('intval', (array) $request->validated('file_ids'));
+
+        $result = $this->softDeleteFilesAction->execute(
+            new SoftDeleteFilesDTO($fileIds),
+            $actor,
+        );
+
+        return $this->success(
+            data: $result,
+            message: $result['deleted_count'] === 1
+                ? 'تم نقل الملف إلى سلة المحذوفات بنجاح.'
+                : 'تم نقل الملفات إلى سلة المحذوفات بنجاح.',
             statusCode: 200
         );
     }

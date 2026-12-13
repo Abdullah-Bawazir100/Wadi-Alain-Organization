@@ -19,7 +19,23 @@ class Folder extends Model
         'department_id',
         'parent_id',
         'created_by',
+        'deleted_by',
+        'deleted_with_parent',
     ];
+
+    protected $attributes = [
+        'deleted_with_parent' => false,
+    ];
+
+    /**
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'deleted_with_parent' => 'boolean',
+        ];
+    }
 
     /**
      * @return BelongsTo<Department, $this>
@@ -59,6 +75,38 @@ class Folder extends Model
     }
 
     /**
+     * Recursively eager-load cascade-trashed nested subfolders for Recycle Bin inspection.
+     *
+     * @return HasMany<Folder, $this>
+     */
+    public function childrenRecursiveWithTrashed(): HasMany
+    {
+        return $this->hasMany(self::class, 'parent_id')
+            ->onlyTrashed()
+            ->where('deleted_with_parent', true)
+            ->with([
+                'department:id,name,is_active',
+                'creator:id,name',
+                'deletedBy:id,name',
+                'childrenRecursiveWithTrashed',
+                'filesWithTrashed',
+            ])
+            ->orderBy('name');
+    }
+
+    /**
+     * @return HasMany<File, $this>
+     */
+    public function filesWithTrashed(): HasMany
+    {
+        return $this->hasMany(File::class, 'folder_id')
+            ->onlyTrashed()
+            ->where('deleted_with_parent', true)
+            ->with(['uploader:id,name', 'deletedBy:id,name'])
+            ->latest('id');
+    }
+
+    /**
      * @return BelongsTo<User, $this>
      */
     public function creator(): BelongsTo
@@ -67,10 +115,27 @@ class Folder extends Model
     }
 
     /**
+     * @return BelongsTo<User, $this>
+     */
+    public function deletedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'deleted_by');
+    }
+
+    /**
      * @return HasMany<File, $this>
      */
     public function files(): HasMany
     {
         return $this->hasMany(File::class, 'folder_id');
+    }
+
+    /**
+     * @return HasMany<SharedLink, $this>
+     */
+    public function sharedLinks(): HasMany
+    {
+        return $this->hasMany(SharedLink::class, 'resource_id')
+            ->where('resource_type', SharedLink::TYPE_FOLDER);
     }
 }

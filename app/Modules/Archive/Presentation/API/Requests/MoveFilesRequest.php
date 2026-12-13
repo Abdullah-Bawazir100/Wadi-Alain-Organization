@@ -16,34 +16,21 @@ class MoveFilesRequest extends FormRequest
 
     protected function prepareForValidation(): void
     {
-        $all = $this->all();
+        $all = ArchiveFileUploadValidation::normalizeIdsPayload(
+            $this->all(),
+            ['file_ids', 'ids', 'file_id'],
+            'file_ids',
+        );
 
         if (! array_key_exists('target_folder_id', $all)) {
             if (array_key_exists('folder_id', $all)) {
-                $this->merge(['target_folder_id' => $this->input('folder_id')]);
+                $all['target_folder_id'] = $this->input('folder_id');
             } elseif (array_key_exists('target_parent_id', $all)) {
-                $this->merge(['target_folder_id' => $this->input('target_parent_id')]);
+                $all['target_folder_id'] = $this->input('target_parent_id');
             }
         }
 
-        $rawIds = $this->input('file_ids', $this->input('ids', $this->input('file_id')));
-
-        if (is_string($rawIds)) {
-            $trimmed = trim($rawIds);
-
-            if (str_starts_with($trimmed, '[')) {
-                $decoded = json_decode($trimmed, true);
-                $rawIds = json_last_error() === JSON_ERROR_NONE && is_array($decoded) ? $decoded : $rawIds;
-            } elseif ($trimmed !== '') {
-                $rawIds = array_values(array_filter(array_map('trim', explode(',', $trimmed)), static fn (string $v): bool => $v !== ''));
-            }
-        } elseif (is_int($rawIds)) {
-            $rawIds = [$rawIds];
-        }
-
-        if ($rawIds !== null) {
-            $this->merge(['file_ids' => $rawIds]);
-        }
+        $this->replace($all);
     }
 
     /**

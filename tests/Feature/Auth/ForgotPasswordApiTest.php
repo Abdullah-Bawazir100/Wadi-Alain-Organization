@@ -9,7 +9,9 @@ use App\Shared\Mail\DTOs\OtpEmailMessageDTO;
 use App\Shared\Mail\Exceptions\OtpDeliveryFailedException;
 use App\Shared\Mail\Mailables\OtpCodeMail;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request as HttpClientRequest;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Mail;
 use Spatie\Activitylog\Models\Activity;
 use Tests\TestCase;
@@ -466,5 +468,49 @@ class ForgotPasswordApiTest extends TestCase
         $this->postJson('/api/v1/auth/forgot-password', [
             'email' => $deptSuspendedUser->email,
         ])->assertOk();
+    }
+
+    public function test_forgot_password_otp_sends_and_rolls_back_through_resend_http_gateway(): void
+    {
+        config([
+            'email_service.driver' => 'resend',
+            'email_service.resend.api_key' => 're_test_otp_key',
+            'email_service.resend.endpoint' => 'https://api.resend.com/emails',
+            'email_service.from.address' => 'onboarding@resend.dev',
+            'email_service.from.name' => 'مؤسسة وادي العين للتنمية الاجتماعية',
+            'auth.password_reset_otp.sender_driver' => 'email_gateway',
+        ]);
+
+        User::factory()->create([
+            'name' => 'عمر باوزير',
+            'email' => 'omar.resend@gmail.com',
+            'is_active' => true,
+            'must_change_password' => false,
+        ]);
+
+        Http::fake([
+            'https://api.resend.com/emails' => Http::sequence()
+                ->push(['message' => 'Temporary outage'], 500)
+                ->push(['id' => 'resend_otp_99'], 200),
+        ]);
+
+        // 1. Outage triggers 503 OTP_DELIVERY_FAILED and deletes OTP so user can retry immediately
+        $this->postJson('/api/v1/auth/forgot-password', [
+            'email' => 'omar.resend@gmail.com',
+        ])->assertStatus(503)
+            ->assertJsonPath('errors.code', 'OTP_DELIVERY_FAILED');
+
+        // 2. Immediate retry succeeds through Resend API with 6-digit OTP in HTML body
+        $this->postJson('/api/v1/auth/forgot-password', [
+            'email' => 'omar.resend@gmail.com',
+        ])->assertOk()
+            ->assertJsonPath('data.email', 'omar.resend@gmail.com');
+
+        Http::assertSent(static function (HttpClientRequest $request): bool {
+            return $request->url() === 'https://api.resend.com/emails'
+                && $request->hasHeader('Authorization', 'Bearer re_test_otp_key')
+                && $request['to'] === ['omar.resend@gmail.com']
+                && preg_match('/\b\d{6}\b/', (string) $request['html']) === 1;
+        });
     }
 }

@@ -5,7 +5,13 @@ namespace App\Modules\Archive\Infrastructure\Storage;
 use App\Models\Folder;
 use App\Modules\Archive\Domain\Contracts\ArchiveCloudStorageInterface;
 use App\Modules\Archive\Domain\Exceptions\ArchiveStorageException;
+use Aws\CommandPool;
+use Aws\Result;
+use Aws\S3\Exception\S3Exception;
+use Aws\S3\S3ClientInterface;
+use Illuminate\Filesystem\AwsS3V3Adapter as LaravelAwsS3V3Adapter;
 use Illuminate\Filesystem\FilesystemAdapter;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -82,34 +88,26 @@ class S3ArchiveCloudStorage implements ArchiveCloudStorageInterface
 
     public function buildFolderS3Path(array $ancestorNames): string
     {
-        $root = $this->rootFolder();
-        $segments = [];
-
-        foreach ($ancestorNames as $name) {
-            $clean = $this->sanitizeSegment($name);
-
-            if ($clean !== '') {
-                $segments[] = $clean;
-            }
-        }
-
-        if ($segments === [] || mb_strtolower($segments[0]) !== mb_strtolower($root)) {
-            array_unshift($segments, $root);
-        }
-
-        return implode('/', $segments);
+        return $this->buildFolderPathFromRoot($this->rootFolder(), $ancestorNames);
     }
 
     public function ensureFolderOnCloud(array $ancestorNames): string
     {
         $root = $this->rootFolder();
-        $fullPath = $this->buildFolderS3Path($ancestorNames);
+        $fullPath = $this->buildFolderPathFromRoot($root, $ancestorNames);
 
         try {
             $disk = $this->archiveDisk();
+            $isRealS3 = $this->isS3Adapter($disk);
 
-            if (! $disk->makeDirectory($root)) {
-                throw new ArchiveStorageException('تعذر إنشاء المجلد الأب الرئيسي للأرشيف على AWS S3.');
+            if ($fullPath === $root || ! $isRealS3 || ! $this->isRootFolderEnsured($root)) {
+                if (! $disk->makeDirectory($root)) {
+                    throw new ArchiveStorageException('تعذر إنشاء المجلد الأب الرئيسي للأرشيف على AWS S3.');
+                }
+
+                if ($isRealS3) {
+                    $this->markRootFolderEnsured($root);
+                }
             }
 
             if ($fullPath !== $root && ! $disk->makeDirectory($fullPath)) {
@@ -221,6 +219,26 @@ class S3ArchiveCloudStorage implements ArchiveCloudStorageInterface
         }
     }
 
+    public function inspectCloudObjects(array $storageKeys): array
+    {
+        $uniqueKeys = array_values(array_unique(array_filter(
+            array_map(static fn (string $key): string => ltrim(trim($key), '/'), $storageKeys),
+            static fn (string $key): bool => $key !== ''
+        )));
+
+        if ($uniqueKeys === []) {
+            return [];
+        }
+
+        $disk = $this->archiveDisk();
+
+        if ($disk instanceof LaravelAwsS3V3Adapter && $this->isS3Adapter($disk)) {
+            return $this->inspectObjectsConcurrentlyOnS3($disk->getClient(), $uniqueKeys);
+        }
+
+        return $this->inspectObjectsViaDiskAdapter($disk, $uniqueKeys);
+    }
+
     public function cloudObjectSize(string $storageKey): int
     {
         try {
@@ -281,12 +299,64 @@ class S3ArchiveCloudStorage implements ArchiveCloudStorageInterface
         }
     }
 
+    public function deleteObjectOnCloud(string $storageKey): void
+    {
+        $trimmed = ltrim(trim($storageKey), '/');
+
+        if ($trimmed === '' || $this->isProtectedRootPrefix($trimmed)) {
+            return;
+        }
+
+        try {
+            $disk = $this->archiveDisk();
+
+            if ($disk->exists($trimmed)) {
+                $disk->delete($trimmed);
+            }
+        } catch (Throwable $exception) {
+            Log::error('Failed to delete archive object on S3.', [
+                'storage_key' => $trimmed,
+                'error' => $exception->getMessage(),
+            ]);
+
+            throw new ArchiveStorageException(
+                message: 'تعذر حذف الملف من AWS S3: '.$exception->getMessage(),
+                previous: $exception,
+            );
+        }
+    }
+
+    public function deleteObjectsOnCloud(array $storageKeys): void
+    {
+        $keysToDelete = array_values(array_unique(array_filter(
+            array_map(static fn (string $k): string => ltrim(trim($k), '/'), $storageKeys),
+            fn (string $k): bool => $k !== '' && ! $this->isProtectedRootPrefix($k)
+        )));
+
+        if ($keysToDelete === []) {
+            return;
+        }
+
+        try {
+            $this->archiveDisk()->delete($keysToDelete);
+        } catch (Throwable $exception) {
+            Log::error('Failed to delete archive objects batch on S3.', [
+                'count' => count($keysToDelete),
+                'error' => $exception->getMessage(),
+            ]);
+
+            throw new ArchiveStorageException(
+                message: 'تعذر حذف الملفات من AWS S3: '.$exception->getMessage(),
+                previous: $exception,
+            );
+        }
+    }
+
     public function deleteDirectoryOnCloud(string $s3DirectoryPath): void
     {
-        $root = $this->rootFolder();
         $trimmed = trim($s3DirectoryPath, '/');
 
-        if ($trimmed === '' || mb_strtolower($trimmed) === mb_strtolower($root)) {
+        if ($trimmed === '' || $this->isProtectedRootPrefix($trimmed)) {
             return;
         }
 
@@ -305,6 +375,11 @@ class S3ArchiveCloudStorage implements ArchiveCloudStorageInterface
                 previous: $exception,
             );
         }
+    }
+
+    private function isProtectedRootPrefix(string $trimmedPath): bool
+    {
+        return mb_strtolower($trimmedPath) === mb_strtolower($this->rootFolder());
     }
 
     public function getObjectContents(string $storageKey): ?string
@@ -349,7 +424,7 @@ class S3ArchiveCloudStorage implements ArchiveCloudStorageInterface
         }
     }
 
-    public function temporaryViewUrl(string $storageKey, ?string $responseMimeType = null): ?string
+    public function temporaryViewUrl(string $storageKey, ?string $responseMimeType = null, ?int $ttlMinutes = null): ?string
     {
         $options = [
             'ResponseCacheControl' => 'private, max-age=1800',
@@ -362,10 +437,12 @@ class S3ArchiveCloudStorage implements ArchiveCloudStorageInterface
             $options['ResponseContentDisposition'] = 'inline';
         }
 
+        $effectiveTtl = $ttlMinutes !== null ? max(1, $ttlMinutes) : $this->signedUrlTtlMinutes();
+
         try {
             return $this->archiveDisk()->temporaryUrl(
                 $storageKey,
-                now()->addMinutes($this->signedUrlTtlMinutes()),
+                now()->addMinutes($effectiveTtl),
                 $options
             );
         } catch (Throwable) {
@@ -373,7 +450,7 @@ class S3ArchiveCloudStorage implements ArchiveCloudStorageInterface
         }
     }
 
-    public function temporaryDownloadUrl(string $storageKey, string $originalName): ?string
+    public function temporaryDownloadUrl(string $storageKey, string $originalName, ?int $ttlMinutes = null): ?string
     {
         $safeAscii = Str::ascii($originalName) ?: 'download';
         $safeAscii = str_replace(['"', '\\', '/'], '_', $safeAscii);
@@ -382,11 +459,12 @@ class S3ArchiveCloudStorage implements ArchiveCloudStorageInterface
             $safeAscii,
             rawurlencode($originalName)
         );
+        $effectiveTtl = $ttlMinutes !== null ? max(1, $ttlMinutes) : $this->signedUrlTtlMinutes();
 
         try {
             return $this->archiveDisk()->temporaryUrl(
                 $storageKey,
-                now()->addMinutes($this->signedUrlTtlMinutes()),
+                now()->addMinutes($effectiveTtl),
                 ['ResponseContentDisposition' => $disposition]
             );
         } catch (Throwable) {
@@ -454,5 +532,203 @@ class S3ArchiveCloudStorage implements ArchiveCloudStorageInterface
         $cleaned = preg_replace('/\s+/u', '-', $cleaned) ?? $cleaned;
 
         return trim($cleaned, '-. ');
+    }
+
+    /**
+     * @param  list<string>  $ancestorNames
+     */
+    private function buildFolderPathFromRoot(string $root, array $ancestorNames): string
+    {
+        $segments = [];
+
+        foreach ($ancestorNames as $name) {
+            $clean = $this->sanitizeSegment($name);
+
+            if ($clean !== '') {
+                $segments[] = $clean;
+            }
+        }
+
+        if ($segments === [] || mb_strtolower($segments[0]) !== mb_strtolower($root)) {
+            array_unshift($segments, $root);
+        }
+
+        return implode('/', $segments);
+    }
+
+    private function isS3Adapter(FilesystemAdapter $disk): bool
+    {
+        try {
+            return $disk->getAdapter() instanceof AwsS3V3Adapter;
+        } catch (Throwable) {
+            return false;
+        }
+    }
+
+    private function isRootFolderEnsured(string $root): bool
+    {
+        try {
+            if (function_exists('app') && app()->bound('cache')) {
+                return (bool) Cache::has($this->rootEnsuredCacheKey($root));
+            }
+        } catch (Throwable) {
+            // Fall through to ensure root directly on S3
+        }
+
+        return false;
+    }
+
+    private function markRootFolderEnsured(string $root): void
+    {
+        try {
+            if (function_exists('app') && app()->bound('cache')) {
+                Cache::put($this->rootEnsuredCacheKey($root), true, now()->addHours(12));
+            }
+        } catch (Throwable) {
+            // Cache optimization is best-effort only
+        }
+    }
+
+    private function rootEnsuredCacheKey(string $root): string
+    {
+        return sprintf('archive:s3_root_ensured:%s:%s', $this->bucketName(), md5($root));
+    }
+
+    /**
+     * @param  list<string>  $storageKeys
+     * @return array<string, array{exists: bool, size: int, mime_type: string|null}>
+     *
+     * @throws ArchiveStorageException
+     */
+    private function inspectObjectsConcurrentlyOnS3(S3ClientInterface $client, array $storageKeys): array
+    {
+        $bucket = $this->bucketName();
+        $diskName = $this->archiveDiskName();
+        $prefix = trim((string) config("filesystems.disks.{$diskName}.root", ''), '/');
+
+        $commands = [];
+
+        foreach ($storageKeys as $index => $key) {
+            $prefixedKey = $prefix !== '' ? "{$prefix}/{$key}" : $key;
+            $commands[$index] = $client->getCommand('HeadObject', [
+                'Bucket' => $bucket,
+                'Key' => $prefixedKey,
+            ]);
+        }
+
+        try {
+            $responses = CommandPool::batch($client, $commands, [
+                'concurrency' => min(10, count($commands)),
+                'preserve_iterator_keys' => true,
+            ]);
+        } catch (Throwable $exception) {
+            Log::error('Failed to batch-inspect archive objects on AWS S3.', [
+                'keys' => $storageKeys,
+                'error' => $exception->getMessage(),
+            ]);
+
+            throw new ArchiveStorageException(
+                message: 'تعذر التحقق من الملفات على AWS S3.',
+                previous: $exception,
+            );
+        }
+
+        $inspected = [];
+
+        foreach ($storageKeys as $index => $key) {
+            $outcome = $responses[$index] ?? null;
+
+            if ($outcome instanceof Result) {
+                $mime = $outcome['ContentType'] ?? null;
+                $inspected[$key] = [
+                    'exists' => true,
+                    'size' => max(0, (int) ($outcome['ContentLength'] ?? 0)),
+                    'mime_type' => is_string($mime) && trim($mime) !== '' ? trim($mime) : null,
+                ];
+
+                continue;
+            }
+
+            if ($outcome instanceof S3Exception && $this->isNotFoundS3Exception($outcome)) {
+                $inspected[$key] = [
+                    'exists' => false,
+                    'size' => 0,
+                    'mime_type' => null,
+                ];
+
+                continue;
+            }
+
+            Log::error('Failed to inspect archive object metadata on AWS S3.', [
+                'storage_key' => $key,
+                'error' => $outcome instanceof Throwable ? $outcome->getMessage() : 'Unknown batch response',
+            ]);
+
+            throw new ArchiveStorageException(
+                message: 'تعذر التحقق من وجود وحجم الملف على AWS S3.',
+                previous: $outcome instanceof Throwable ? $outcome : null,
+            );
+        }
+
+        return $inspected;
+    }
+
+    /**
+     * @param  list<string>  $storageKeys
+     * @return array<string, array{exists: bool, size: int, mime_type: string|null}>
+     *
+     * @throws ArchiveStorageException
+     */
+    private function inspectObjectsViaDiskAdapter(FilesystemAdapter $disk, array $storageKeys): array
+    {
+        $inspected = [];
+
+        foreach ($storageKeys as $key) {
+            try {
+                if (! $disk->exists($key)) {
+                    $inspected[$key] = [
+                        'exists' => false,
+                        'size' => 0,
+                        'mime_type' => null,
+                    ];
+
+                    continue;
+                }
+
+                $size = (int) $disk->size($key);
+                $mime = null;
+
+                try {
+                    $rawMime = $disk->mimeType($key);
+                    $mime = is_string($rawMime) && trim($rawMime) !== '' ? trim($rawMime) : null;
+                } catch (Throwable) {
+                    $mime = null;
+                }
+
+                $inspected[$key] = [
+                    'exists' => true,
+                    'size' => max(0, $size),
+                    'mime_type' => $mime,
+                ];
+            } catch (Throwable $exception) {
+                Log::error('Failed to inspect archive object via disk adapter.', [
+                    'storage_key' => $key,
+                    'error' => $exception->getMessage(),
+                ]);
+
+                throw new ArchiveStorageException(
+                    message: 'تعذر التحقق من وجود وحجم الملف على AWS S3.',
+                    previous: $exception,
+                );
+            }
+        }
+
+        return $inspected;
+    }
+
+    private function isNotFoundS3Exception(S3Exception $exception): bool
+    {
+        return $exception->getStatusCode() === 404
+            || in_array($exception->getAwsErrorCode(), ['NotFound', 'NoSuchKey'], true);
     }
 }

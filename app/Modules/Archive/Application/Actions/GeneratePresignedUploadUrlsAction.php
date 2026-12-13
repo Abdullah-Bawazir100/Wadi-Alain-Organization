@@ -21,8 +21,8 @@ class GeneratePresignedUploadUrlsAction
     ) {}
 
     /**
-     * Validate folder & department access, ensure target directory exists on S3,
-     * and issue pre-signed PUT upload URLs without persisting database records yet.
+     * Validate folder & department access, compute target S3 path,
+     * and issue pre-signed PUT upload URLs locally without S3 round-trips or DB writes.
      *
      * @return array{
      *     folder_id: int,
@@ -58,7 +58,7 @@ class GeneratePresignedUploadUrlsAction
 
         $breadcrumbs = $this->folderRepository->resolveAncestorChain($folder);
         $ancestorNames = array_column($breadcrumbs, 'name');
-        $s3FolderPath = $this->cloudStorage->ensureFolderOnCloud($ancestorNames);
+        $s3FolderPath = $this->cloudStorage->buildFolderS3Path($ancestorNames);
         $bucket = $this->cloudStorage->bucketName();
 
         $presignedFiles = [];

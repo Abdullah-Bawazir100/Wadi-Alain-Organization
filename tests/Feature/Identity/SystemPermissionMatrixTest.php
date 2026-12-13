@@ -199,6 +199,45 @@ class SystemPermissionMatrixTest extends TestCase
                 ['POST', '/api/v1/archive/files/presign', []],
                 ['POST', '/api/v1/archive/files/confirm', []],
             ],
+            SystemPermission::ARCHIVE_DELETE_FOLDERS->value => [
+                ['DELETE', '/api/v1/archive/folders', []],
+            ],
+            SystemPermission::ARCHIVE_DELETE_FILES->value => [
+                ['DELETE', '/api/v1/archive/files', []],
+            ],
+
+            // Recycle Bin
+            SystemPermission::RECYCLE_BIN_VIEW->value => [
+                ['GET', '/api/v1/recycle-bin'],
+                ['GET', '/api/v1/recycle-bin/stats'],
+                ['GET', '/api/v1/recycle-bin/folders/999999'],
+            ],
+            SystemPermission::RECYCLE_BIN_RESTORE->value => [
+                ['POST', '/api/v1/recycle-bin/folders/restore', []],
+                ['POST', '/api/v1/recycle-bin/files/restore', []],
+            ],
+            SystemPermission::RECYCLE_BIN_FORCE_DELETE->value => [
+                ['DELETE', '/api/v1/recycle-bin/folders', []],
+                ['DELETE', '/api/v1/recycle-bin/files', []],
+                ['DELETE', '/api/v1/recycle-bin/empty'],
+            ],
+
+            // Shared Links (Separated permissions with smart listing)
+            SystemPermission::SHARED_LINKS_VIEW->value => [
+                ['GET', '/api/v1/shares'],
+            ],
+            SystemPermission::SHARED_LINKS_CREATE->value => [
+                ['POST', '/api/v1/shares', []],
+            ],
+            SystemPermission::SHARED_LINKS_UPDATE->value => [
+                ['GET', '/api/v1/shares'],
+                ['PATCH', '/api/v1/shares/00000000-0000-0000-0000-000000000000', []],
+                ['PUT', '/api/v1/shares/00000000-0000-0000-0000-000000000000', []],
+            ],
+            SystemPermission::SHARED_LINKS_REVOKE->value => [
+                ['GET', '/api/v1/shares'],
+                ['DELETE', '/api/v1/shares/00000000-0000-0000-0000-000000000000'],
+            ],
         ];
 
         // Ensure every single SystemPermission enum case is represented in this matrix

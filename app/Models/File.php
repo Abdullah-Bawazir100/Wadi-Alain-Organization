@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class File extends Model
@@ -32,11 +33,14 @@ class File extends Model
         'size',
         'folder_id',
         'uploaded_by',
+        'deleted_by',
+        'deleted_with_parent',
     ];
 
     protected $attributes = [
         'status' => self::STATUS_PENDING,
         'size' => 0,
+        'deleted_with_parent' => false,
     ];
 
     /**
@@ -46,6 +50,7 @@ class File extends Model
     {
         return [
             'size' => 'integer',
+            'deleted_with_parent' => 'boolean',
         ];
     }
 
@@ -63,5 +68,22 @@ class File extends Model
     public function uploader(): BelongsTo
     {
         return $this->belongsTo(User::class, 'uploaded_by');
+    }
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function deletedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'deleted_by');
+    }
+
+    /**
+     * @return HasMany<SharedLink, $this>
+     */
+    public function sharedLinks(): HasMany
+    {
+        return $this->hasMany(SharedLink::class, 'resource_id')
+            ->where('resource_type', SharedLink::TYPE_FILE);
     }
 }
