@@ -74,5 +74,11 @@ class AppServiceProvider extends ServiceProvider
 
             return Limit::perMinute($maxAttempts)->by((string) ($request->user()?->id ?? $request->ip()));
         });
+
+        RateLimiter::for('ai-chat', static function (Request $request): Limit {
+            $maxAttempts = max(1, (int) config('ai.assistant.rate_limit_per_minute', 20));
+
+            return Limit::perMinute($maxAttempts)->by((string) ($request->user()?->id ?? $request->ip()));
+        });
     }
 }

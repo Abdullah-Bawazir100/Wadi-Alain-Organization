@@ -1,4 +1,3 @@
-
 services:
   # ==================================================
   # Laravel Application
@@ -50,6 +49,21 @@ services:
       AWS_BUCKET: al9wel
       AWS_USE_PATH_STYLE_ENDPOINT: "false"
 
+      AI_PROVIDER: ${AI_PROVIDER:-groq}
+      AI_MODEL: ${AI_MODEL:-openai/gpt-oss-120b}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_MODEL: ${GROQ_MODEL:-openai/gpt-oss-120b}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      AI_MAX_TOKENS: ${AI_MAX_TOKENS:-4096}
+      AI_TEMPERATURE: ${AI_TEMPERATURE:-0.3}
+      AI_TIMEOUT: ${AI_TIMEOUT:-60}
+      AI_MAX_STEPS: ${AI_MAX_STEPS:-8}
+      AI_MAX_CONTEXT_MESSAGES: ${AI_MAX_CONTEXT_MESSAGES:-40}
+      AI_MAX_MESSAGE_LENGTH: ${AI_MAX_MESSAGE_LENGTH:-4000}
+      AI_RATE_LIMIT_PER_MINUTE: ${AI_RATE_LIMIT_PER_MINUTE:-20}
+
     depends_on:
       mysql:
         condition: service_healthy
@@ -58,7 +72,6 @@ services:
 
     networks:
       - laravel_network
-
 
   # ==================================================
   # Nginx Web Server
@@ -84,8 +97,6 @@ services:
       wadialain:
         aliases:
           - backend-nginx
-
-
 
   # ==================================================
   # MySQL Database
@@ -114,7 +125,6 @@ services:
     networks:
       - laravel_network
 
-
   # ==================================================
   # Redis
   # ==================================================
@@ -135,7 +145,6 @@ services:
 
     networks:
       - laravel_network
-
 
   # ==================================================
   # phpMyAdmin
@@ -161,14 +170,12 @@ services:
     networks:
       - laravel_network
 
-
 # ==================================================
 # Volumes
 # ==================================================
 volumes:
   mysql_data:
   redis_data:
-
 
 # ==================================================
 # Networks

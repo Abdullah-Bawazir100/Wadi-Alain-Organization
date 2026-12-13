@@ -1,0 +1,300 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "Wadi Alain - AI Agent API",
+    "version": "1.0.0",
+    "description": "Read-Only AI Agent endpoints for Wadi Alain Organization Backend (v1)."
+  },
+  "servers": [
+    {
+      "url": "{{base_url}}",
+      "description": "Environment Base URL"
+    }
+  ],
+  "tags": [
+    {
+      "name": "TEST",
+      "description": "AI Agent Endpoints"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "Sanctum"
+      }
+    }
+  },
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "paths": {
+    "/api/v1/agent/chat": {
+      "post": {
+        "tags": ["TEST"],
+        "summary": "Chat With AI Agent (JSON)",
+        "operationId": "agentChat",
+        "parameters": [
+          {
+            "name": "Accept",
+            "in": "header",
+            "required": true,
+            "schema": { "type": "string", "default": "application/json" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["message"],
+                "properties": {
+                  "message": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000,
+                    "example": "اعرض لي ملخصًا عن بيانات النظام"
+                  },
+                  "conversation_id": {
+                    "type": "string",
+                    "nullable": true,
+                    "maxLength": 36,
+                    "example": null
+                  },
+                  "provider": {
+                    "type": "string",
+                    "nullable": true,
+                    "enum": ["gemini", "openai", "anthropic"],
+                    "example": "gemini"
+                  },
+                  "model": {
+                    "type": "string",
+                    "nullable": true,
+                    "maxLength": 120,
+                    "example": "gemini-3.8-flash"
+                  }
+                }
+              },
+              "example": {
+                "conversation_id": null,
+                "message": "اعرض لي ملخصًا عن بيانات النظام",
+                "provider": "gemini",
+                "model": "gemini-3.8-flash"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Assistant response returned successfully"
+          }
+        }
+      }
+    },
+    "/api/v1/agent/chat/stream": {
+      "post": {
+        "tags": ["TEST"],
+        "summary": "Chat With AI Agent (SSE Stream)",
+        "operationId": "agentChatStream",
+        "parameters": [
+          {
+            "name": "Accept",
+            "in": "header",
+            "required": true,
+            "schema": { "type": "string", "default": "text/event-stream" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["message"],
+                "properties": {
+                  "message": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 4000,
+                    "example": "ما هي إحصائيات الأقسام والمستخدمين؟"
+                  },
+                  "conversation_id": {
+                    "type": "string",
+                    "nullable": true,
+                    "maxLength": 36,
+                    "example": "{{conversation_id}}"
+                  },
+                  "provider": {
+                    "type": "string",
+                    "nullable": true,
+                    "enum": ["gemini", "openai", "anthropic"],
+                    "example": "gemini"
+                  },
+                  "model": {
+                    "type": "string",
+                    "nullable": true,
+                    "maxLength": 120,
+                    "example": "gemini-3.8-flash"
+                  }
+                }
+              },
+              "example": {
+                "conversation_id": "{{conversation_id}}",
+                "message": "ما هي إحصائيات الأقسام والمستخدمين؟"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "SSE stream (meta, delta, tool_call, tool_result, done, error)"
+          }
+        }
+      }
+    },
+    "/api/v1/agent/conversations": {
+      "get": {
+        "tags": ["TEST"],
+        "summary": "List AI Conversations",
+        "operationId": "agentConversationsIndex",
+        "parameters": [
+          {
+            "name": "Accept",
+            "in": "header",
+            "required": true,
+            "schema": { "type": "string", "default": "application/json" }
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer", "minimum": 1, "maximum": 50, "default": 15 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated conversations list"
+          }
+        }
+      },
+      "post": {
+        "tags": ["TEST"],
+        "summary": "Create AI Conversation",
+        "operationId": "agentConversationsStore",
+        "parameters": [
+          {
+            "name": "Accept",
+            "in": "header",
+            "required": true,
+            "schema": { "type": "string", "default": "application/json" }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "title": { "type": "string", "nullable": true, "maxLength": 120 },
+                  "provider": { "type": "string", "nullable": true, "enum": ["gemini", "openai", "anthropic"] },
+                  "model": { "type": "string", "nullable": true, "maxLength": 120 }
+                }
+              },
+              "example": {
+                "title": "تحليل إحصائيات النظام",
+                "provider": "gemini",
+                "model": "gemini-3.8-flash"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Conversation created successfully"
+          }
+        }
+      }
+    },
+    "/api/v1/agent/conversations/{conversation}": {
+      "get": {
+        "tags": ["TEST"],
+        "summary": "Show AI Conversation & Messages",
+        "operationId": "agentConversationsShow",
+        "parameters": [
+          {
+            "name": "Accept",
+            "in": "header",
+            "required": true,
+            "schema": { "type": "string", "default": "application/json" }
+          },
+          {
+            "name": "conversation",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "default": "{{conversation_id}}" }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": { "type": "integer", "minimum": 1, "maximum": 200, "default": 100 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Conversation details and messages"
+          }
+        }
+      },
+      "delete": {
+        "tags": ["TEST"],
+        "summary": "Delete AI Conversation",
+        "operationId": "agentConversationsDestroy",
+        "parameters": [
+          {
+            "name": "Accept",
+            "in": "header",
+            "required": true,
+            "schema": { "type": "string", "default": "application/json" }
+          },
+          {
+            "name": "conversation",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "default": "{{conversation_id}}" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Conversation deleted successfully"
+          }
+        }
+      }
+    },
+    "/api/v1/agent/settings": {
+      "get": {
+        "tags": ["TEST"],
+        "summary": "Get AI Agent Settings",
+        "operationId": "agentSettings",
+        "parameters": [
+          {
+            "name": "Accept",
+            "in": "header",
+            "required": true,
+            "schema": { "type": "string", "default": "application/json" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "AI Agent public settings"
+          }
+        }
+      }
+    }
+  }
+}

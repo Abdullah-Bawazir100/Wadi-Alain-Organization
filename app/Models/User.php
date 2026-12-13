@@ -7,8 +7,10 @@ use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Laravel\Ai\Models\Conversation;
 use Laravel\Sanctum\HasApiTokens;
 use Spatie\Permission\Traits\HasRoles;
 
@@ -83,6 +85,14 @@ class User extends Authenticatable
     public function attachments(): HasMany
     {
         return $this->hasMany(UserAttachment::class);
+    }
+
+    /**
+     * @return MorphMany<Conversation, $this>
+     */
+    public function conversations(): MorphMany
+    {
+        return $this->morphMany(Conversation::class, 'participant');
     }
 
     protected function activityLogName(): string

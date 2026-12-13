@@ -1,6 +1,7 @@
 <?php
 
 use App\Modules\ActivityLogs\Infrastructure\Providers\ActivityLogServiceProvider;
+use App\Modules\AI\Infrastructure\Providers\AiModuleServiceProvider;
 use App\Modules\Archive\Infrastructure\Providers\ArchiveServiceProvider;
 use App\Modules\Auth\Infrastructure\Providers\AuthServiceProvider;
 use App\Modules\Departments\Infrastructure\Providers\DepartmentServiceProvider;
@@ -12,6 +13,7 @@ use App\Providers\AppServiceProvider;
 return [
     AppServiceProvider::class,
     ActivityLogServiceProvider::class,
+    AiModuleServiceProvider::class,
     ArchiveServiceProvider::class,
     AuthServiceProvider::class,
     DepartmentServiceProvider::class,
