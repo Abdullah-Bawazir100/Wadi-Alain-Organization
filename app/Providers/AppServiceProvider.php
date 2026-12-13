@@ -96,12 +96,6 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute($maxAttempts)->by((string) ($request->user()?->id ?? $request->ip()));
         });
 
-<<<<<<< HEAD
-        RateLimiter::for('ai-chat', static function (Request $request): Limit {
-            $maxAttempts = max(1, (int) config('ai.assistant.rate_limit_per_minute', 20));
-
-            return Limit::perMinute($maxAttempts)->by((string) ($request->user()?->id ?? $request->ip()));
-=======
         RateLimiter::for('public-shares', static function (Request $request): Limit {
             $maxAttempts = max(1, (int) env('PUBLIC_SHARE_RATE_LIMIT_PER_MINUTE', 60));
 
@@ -114,7 +108,6 @@ class AppServiceProvider extends ServiceProvider
             $tokenFingerprint = $token !== '' ? hash('sha256', $token) : 'unknown';
 
             return Limit::perMinute($maxAttempts)->by("{$tokenFingerprint}|{$request->ip()}");
->>>>>>> 36633b9054e26fb3b4bc19693108b9c7fe814c32
         });
     }
 }
