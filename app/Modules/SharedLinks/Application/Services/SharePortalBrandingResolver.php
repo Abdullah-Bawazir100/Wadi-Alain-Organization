@@ -13,8 +13,10 @@ class SharePortalBrandingResolver
     /**
      * @return array{
      *     name: string,
+     *     name_en: string,
      *     logo_url: ?string,
      *     portal_title: string,
+     *     portal_title_en: string,
      *     colors: array{primary: string, secondary: string}
      * }
      */
@@ -27,10 +29,20 @@ class SharePortalBrandingResolver
             ? (array) config('sharing.brand_colors', [])
             : [];
 
+        $nameEn = function_exists('app') && app()->bound('config')
+            ? trim((string) config('sharing.organization_name_en', 'WADI AL AIN SOCIAL DEVELOPMENT ORG. (WASDO)'))
+            : 'WADI AL AIN SOCIAL DEVELOPMENT ORG. (WASDO)';
+
+        $portalTitleEn = function_exists('app') && app()->bound('config')
+            ? trim((string) config('sharing.portal_title_en', 'Secure File Sharing Portal'))
+            : 'Secure File Sharing Portal';
+
         return [
             'name' => $this->settings->organizationName(),
+            'name_en' => $nameEn !== '' ? $nameEn : 'WADI AL AIN SOCIAL DEVELOPMENT ORG. (WASDO)',
             'logo_url' => $logoUrl,
             'portal_title' => $this->settings->sharePortalTitle(),
+            'portal_title_en' => $portalTitleEn !== '' ? $portalTitleEn : 'Secure File Sharing Portal',
             'colors' => [
                 'primary' => (string) ($colors['primary'] ?? '#020066'),
                 'secondary' => (string) ($colors['secondary'] ?? '#cd9933'),

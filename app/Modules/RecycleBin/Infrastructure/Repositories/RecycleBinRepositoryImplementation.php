@@ -2,8 +2,11 @@
 
 namespace App\Modules\RecycleBin\Infrastructure\Repositories;
 
+use App\Models\Department;
 use App\Models\File;
 use App\Models\Folder;
+use App\Modules\RecycleBin\Application\DTOs\RecycleBinDepartmentStatsDTO;
+use App\Modules\RecycleBin\Application\DTOs\RecycleBinFileTypesStatsDTO;
 use App\Modules\RecycleBin\Application\DTOs\RecycleBinFilterDTO;
 use App\Modules\RecycleBin\Application\DTOs\RecycleBinStatsDTO;
 use App\Modules\RecycleBin\Domain\Repositories\RecycleBinRepositoryInterface;
@@ -30,58 +33,210 @@ class RecycleBinRepositoryImplementation implements RecycleBinRepositoryInterfac
 
     public function getStats(?array $accessibleDepartmentIds, ?int $departmentId = null): RecycleBinStatsDTO
     {
-        $folderQuery = Folder::onlyTrashed()
-            ->when(
-                $departmentId !== null,
-                static fn (Builder $query) => $query->where('department_id', $departmentId)
-            )
-            ->when(
-                $accessibleDepartmentIds !== null,
-                static fn (Builder $query) => $query->where(static function (Builder $scope) use ($accessibleDepartmentIds): void {
-                    $scope->whereNull('department_id');
+        /** @var Collection<int, object{department_id: int|string|null, folders_count: int|string}> $folderRows */
+        $folderRows = DB::table('folders')
+            ->whereNotNull('deleted_at')
+            ->selectRaw('department_id, COUNT(*) as folders_count')
+            ->tap(fn (QueryBuilder $query) => $this->applyDepartmentScope($query, 'department_id', $accessibleDepartmentIds, $departmentId))
+            ->groupBy('department_id')
+            ->get();
 
-                    if ($accessibleDepartmentIds !== []) {
-                        $scope->orWhereIn('department_id', $accessibleDepartmentIds);
-                    }
-                })
-            );
+        $deletedFoldersCount = 0;
+        /** @var array<string, int> $foldersByDept */
+        $foldersByDept = [];
 
-        $deletedFoldersCount = (int) $folderQuery->count();
+        foreach ($folderRows as $row) {
+            $count = (int) $row->folders_count;
+            $key = $row->department_id !== null ? (string) ((int) $row->department_id) : 'general';
+            $foldersByDept[$key] = $count;
+            $deletedFoldersCount += $count;
+        }
 
-        $fileQuery = File::onlyTrashed()
-            ->whereHas('folder', static function (Builder $folderScope) use ($accessibleDepartmentIds, $departmentId): void {
-                $folderScope->withTrashed();
+        /** @var Collection<int, object{dept_id: int|string|null, files_count: int|string, total_size: int|string}> $fileDeptRows */
+        $fileDeptRows = DB::table('files')
+            ->join('folders', 'folders.id', '=', 'files.folder_id')
+            ->whereNotNull('files.deleted_at')
+            ->selectRaw('folders.department_id as dept_id, COUNT(*) as files_count, COALESCE(SUM(files.size), 0) as total_size')
+            ->tap(fn (QueryBuilder $query) => $this->applyDepartmentScope($query, 'folders.department_id', $accessibleDepartmentIds, $departmentId))
+            ->groupBy('folders.department_id')
+            ->get();
 
-                if ($departmentId !== null) {
-                    $folderScope->where('department_id', $departmentId);
-                }
+        $deletedFilesCount = 0;
+        $reclaimableSizeBytes = 0;
+        /** @var array<string, array{count: int, size: int}> $filesByDept */
+        $filesByDept = [];
 
-                if ($accessibleDepartmentIds !== null) {
-                    $folderScope->where(static function (Builder $scope) use ($accessibleDepartmentIds): void {
-                        $scope->whereNull('department_id');
+        foreach ($fileDeptRows as $row) {
+            $count = (int) $row->files_count;
+            $size = (int) $row->total_size;
+            $key = $row->dept_id !== null ? (string) ((int) $row->dept_id) : 'general';
+            $filesByDept[$key] = ['count' => $count, 'size' => $size];
+            $deletedFilesCount += $count;
+            $reclaimableSizeBytes += $size;
+        }
 
-                        if ($accessibleDepartmentIds !== []) {
-                            $scope->orWhereIn('department_id', $accessibleDepartmentIds);
-                        }
-                    });
-                }
-            });
+        $fileTypes = $this->aggregateFileTypeStats(
+            accessibleDepartmentIds: $accessibleDepartmentIds,
+            departmentId: $departmentId,
+            totalFilesCount: $deletedFilesCount,
+            totalSizeBytes: $reclaimableSizeBytes,
+        );
 
-        /** @var object{files_count: int|string|null, total_size: int|string|null}|null $fileAggregates */
-        $fileAggregates = (clone $fileQuery)
-            ->selectRaw('COUNT(*) as files_count, COALESCE(SUM(size), 0) as total_size')
-            ->toBase()
-            ->first();
-
-        $deletedFilesCount = (int) ($fileAggregates->files_count ?? 0);
-        $reclaimableSizeBytes = (int) ($fileAggregates->total_size ?? 0);
+        $byDepartment = $this->buildDepartmentStats(
+            accessibleDepartmentIds: $accessibleDepartmentIds,
+            departmentId: $departmentId,
+            foldersByDept: $foldersByDept,
+            filesByDept: $filesByDept,
+        );
 
         return new RecycleBinStatsDTO(
             deletedFoldersCount: $deletedFoldersCount,
             deletedFilesCount: $deletedFilesCount,
             totalDeletedCount: $deletedFoldersCount + $deletedFilesCount,
             reclaimableSizeBytes: $reclaimableSizeBytes,
+            fileTypes: $fileTypes,
+            byDepartment: $byDepartment,
         );
+    }
+
+    /**
+     * @param  list<int>|null  $accessibleDepartmentIds
+     */
+    private function applyDepartmentScope(
+        QueryBuilder $query,
+        string $column,
+        ?array $accessibleDepartmentIds,
+        ?int $departmentId,
+    ): void {
+        if ($departmentId !== null) {
+            $query->where($column, $departmentId);
+        }
+
+        if ($accessibleDepartmentIds !== null) {
+            $query->where(static function (QueryBuilder $scope) use ($column, $accessibleDepartmentIds): void {
+                $scope->whereNull($column);
+
+                if ($accessibleDepartmentIds !== []) {
+                    $scope->orWhereIn($column, $accessibleDepartmentIds);
+                }
+            });
+        }
+    }
+
+    /**
+     * Aggregate deleted files into 4 mutually exclusive categories: PDF, Word, Excel, and Images & Others.
+     *
+     * @param  list<int>|null  $accessibleDepartmentIds
+     */
+    private function aggregateFileTypeStats(
+        ?array $accessibleDepartmentIds,
+        ?int $departmentId,
+        int $totalFilesCount,
+        int $totalSizeBytes,
+    ): RecycleBinFileTypesStatsDTO {
+        if ($totalFilesCount === 0) {
+            return new RecycleBinFileTypesStatsDTO;
+        }
+
+        $extSql = "LOWER(COALESCE(files.extension, ''))";
+        $mimeSql = "LOWER(COALESCE(files.mime_type, ''))";
+
+        $isPdf = "({$extSql} IN ('pdf', '.pdf') OR {$mimeSql} = 'application/pdf')";
+        $isWord = "({$extSql} IN ('doc', 'docx', 'odt', 'rtf', '.doc', '.docx', '.odt', '.rtf') OR {$mimeSql} LIKE '%msword%' OR {$mimeSql} LIKE '%wordprocessingml%')";
+        $isExcel = "({$extSql} IN ('xls', 'xlsx', 'csv', 'ods', '.xls', '.xlsx', '.csv', '.ods') OR {$mimeSql} LIKE '%spreadsheet%' OR {$mimeSql} LIKE '%excel%' OR {$mimeSql} = 'text/csv')";
+
+        /** @var object{pdf_count: int|string|null, pdf_size: int|string|null, word_count: int|string|null, word_size: int|string|null, excel_count: int|string|null, excel_size: int|string|null}|null $row */
+        $row = DB::table('files')
+            ->join('folders', 'folders.id', '=', 'files.folder_id')
+            ->whereNotNull('files.deleted_at')
+            ->tap(fn (QueryBuilder $query) => $this->applyDepartmentScope($query, 'folders.department_id', $accessibleDepartmentIds, $departmentId))
+            ->selectRaw("
+                COALESCE(SUM(CASE WHEN {$isPdf} THEN 1 ELSE 0 END), 0) as pdf_count,
+                COALESCE(SUM(CASE WHEN {$isPdf} THEN files.size ELSE 0 END), 0) as pdf_size,
+                COALESCE(SUM(CASE WHEN NOT {$isPdf} AND {$isWord} THEN 1 ELSE 0 END), 0) as word_count,
+                COALESCE(SUM(CASE WHEN NOT {$isPdf} AND {$isWord} THEN files.size ELSE 0 END), 0) as word_size,
+                COALESCE(SUM(CASE WHEN NOT {$isPdf} AND NOT {$isWord} AND {$isExcel} THEN 1 ELSE 0 END), 0) as excel_count,
+                COALESCE(SUM(CASE WHEN NOT {$isPdf} AND NOT {$isWord} AND {$isExcel} THEN files.size ELSE 0 END), 0) as excel_size
+            ")
+            ->first();
+
+        $pdfCount = (int) ($row->pdf_count ?? 0);
+        $pdfSize = (int) ($row->pdf_size ?? 0);
+        $wordCount = (int) ($row->word_count ?? 0);
+        $wordSize = (int) ($row->word_size ?? 0);
+        $excelCount = (int) ($row->excel_count ?? 0);
+        $excelSize = (int) ($row->excel_size ?? 0);
+
+        return new RecycleBinFileTypesStatsDTO(
+            pdfCount: $pdfCount,
+            pdfSizeBytes: $pdfSize,
+            wordCount: $wordCount,
+            wordSizeBytes: $wordSize,
+            excelCount: $excelCount,
+            excelSizeBytes: $excelSize,
+            imagesAndOthersCount: max(0, $totalFilesCount - ($pdfCount + $wordCount + $excelCount)),
+            imagesAndOthersSizeBytes: max(0, $totalSizeBytes - ($pdfSize + $wordSize + $excelSize)),
+        );
+    }
+
+    /**
+     * @param  list<int>|null  $accessibleDepartmentIds
+     * @param  array<string, int>  $foldersByDept
+     * @param  array<string, array{count: int, size: int}>  $filesByDept
+     * @return list<RecycleBinDepartmentStatsDTO>
+     */
+    private function buildDepartmentStats(
+        ?array $accessibleDepartmentIds,
+        ?int $departmentId,
+        array $foldersByDept,
+        array $filesByDept,
+    ): array {
+        $departmentQuery = Department::query()
+            ->select(['id', 'name', 'is_active'])
+            ->orderBy('id');
+
+        if ($departmentId !== null) {
+            $departmentQuery->where('id', $departmentId);
+        }
+
+        if ($accessibleDepartmentIds !== null) {
+            if ($accessibleDepartmentIds === []) {
+                $departmentQuery->whereRaw('1 = 0');
+            } else {
+                $departmentQuery->whereIn('id', $accessibleDepartmentIds);
+            }
+        }
+
+        /** @var list<RecycleBinDepartmentStatsDTO> $stats */
+        $stats = [];
+
+        foreach ($departmentQuery->get() as $department) {
+            $key = (string) ((int) $department->id);
+
+            $stats[] = new RecycleBinDepartmentStatsDTO(
+                departmentId: (int) $department->id,
+                departmentName: (string) $department->name,
+                isActive: (bool) $department->is_active,
+                isGeneral: false,
+                deletedFoldersCount: $foldersByDept[$key] ?? 0,
+                deletedFilesCount: $filesByDept[$key]['count'] ?? 0,
+                reclaimableSizeBytes: $filesByDept[$key]['size'] ?? 0,
+            );
+        }
+
+        if ($departmentId === null) {
+            $stats[] = new RecycleBinDepartmentStatsDTO(
+                departmentId: null,
+                departmentName: 'المجلدات العامة',
+                isActive: true,
+                isGeneral: true,
+                deletedFoldersCount: $foldersByDept['general'] ?? 0,
+                deletedFilesCount: $filesByDept['general']['count'] ?? 0,
+                reclaimableSizeBytes: $filesByDept['general']['size'] ?? 0,
+            );
+        }
+
+        return $stats;
     }
 
     public function findTrashedFolderById(int $id): ?Folder

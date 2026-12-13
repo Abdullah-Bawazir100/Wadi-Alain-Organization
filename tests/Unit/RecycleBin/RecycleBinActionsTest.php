@@ -20,6 +20,8 @@ use App\Modules\RecycleBin\Application\Actions\ForceDeleteFoldersAction;
 use App\Modules\RecycleBin\Application\Actions\GetRecycleBinStatsAction;
 use App\Modules\RecycleBin\Application\Actions\RestoreFoldersAction;
 use App\Modules\RecycleBin\Application\DTOs\ForceDeleteItemsDTO;
+use App\Modules\RecycleBin\Application\DTOs\RecycleBinDepartmentStatsDTO;
+use App\Modules\RecycleBin\Application\DTOs\RecycleBinFileTypesStatsDTO;
 use App\Modules\RecycleBin\Application\DTOs\RecycleBinStatsDTO;
 use App\Modules\RecycleBin\Application\DTOs\RestoreFoldersDTO;
 use App\Modules\RecycleBin\Application\Services\RecycleBinSupportService;
@@ -280,6 +282,36 @@ class RecycleBinActionsTest extends TestCase
             deletedFilesCount: 6,
             totalDeletedCount: 10,
             reclaimableSizeBytes: 2097152,
+            fileTypes: new RecycleBinFileTypesStatsDTO(
+                pdfCount: 2,
+                pdfSizeBytes: 1048576,
+                wordCount: 1,
+                wordSizeBytes: 524288,
+                excelCount: 1,
+                excelSizeBytes: 262144,
+                imagesAndOthersCount: 2,
+                imagesAndOthersSizeBytes: 262144,
+            ),
+            byDepartment: [
+                new RecycleBinDepartmentStatsDTO(
+                    departmentId: 1,
+                    departmentName: 'الموارد البشرية',
+                    isActive: true,
+                    isGeneral: false,
+                    deletedFoldersCount: 4,
+                    deletedFilesCount: 5,
+                    reclaimableSizeBytes: 2000000,
+                ),
+                new RecycleBinDepartmentStatsDTO(
+                    departmentId: null,
+                    departmentName: 'المجلدات العامة',
+                    isActive: true,
+                    isGeneral: true,
+                    deletedFoldersCount: 0,
+                    deletedFilesCount: 1,
+                    reclaimableSizeBytes: 97152,
+                ),
+            ],
         );
 
         $recycleRepo = Mockery::mock(RecycleBinRepositoryInterface::class);
@@ -297,5 +329,16 @@ class RecycleBinActionsTest extends TestCase
         $this->assertSame(10, $payload['total_deleted_count']);
         $this->assertSame(2097152, $payload['reclaimable_size_bytes']);
         $this->assertSame('2 MB', $payload['reclaimable_size_human']);
+
+        $this->assertSame(2, $payload['file_types']['pdf']['count']);
+        $this->assertSame('1 MB', $payload['file_types']['pdf']['size_human']);
+        $this->assertSame(1, $payload['file_types']['word']['count']);
+        $this->assertSame(1, $payload['file_types']['excel']['count']);
+        $this->assertSame(2, $payload['file_types']['images_and_others']['count']);
+
+        $this->assertCount(2, $payload['by_department']);
+        $this->assertSame('الموارد البشرية', $payload['by_department'][0]['department_name']);
+        $this->assertSame(9, $payload['by_department'][0]['total_deleted_count']);
+        $this->assertTrue($payload['by_department'][1]['is_general']);
     }
 }

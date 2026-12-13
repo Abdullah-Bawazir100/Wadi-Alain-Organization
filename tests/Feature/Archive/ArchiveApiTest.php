@@ -6,6 +6,7 @@ use App\Models\Department;
 use App\Models\File;
 use App\Models\Folder;
 use App\Models\User;
+use App\Modules\Archive\Domain\Contracts\ArchiveCloudStorageInterface;
 use App\Modules\Identity\Domain\Enums\SystemPermission;
 use Database\Seeders\AdminUserSeeder;
 use Database\Seeders\ArchiveRootFolderSeeder;
@@ -1324,5 +1325,42 @@ class ArchiveApiTest extends TestCase
         ])
             ->assertStatus(409)
             ->assertJsonPath('errors.code', 'DUPLICATE_FILE_NAME');
+    }
+
+    public function test_s3_http_timeouts_ipv4_config_and_batch_object_inspection(): void
+    {
+        $s3HttpConfig = config('filesystems.disks.s3.http');
+        $this->assertIsArray($s3HttpConfig);
+        $this->assertEquals(5.0, $s3HttpConfig['connect_timeout'] ?? null);
+        $this->assertEquals(20.0, $s3HttpConfig['timeout'] ?? null);
+        $this->assertSame(2, config('filesystems.disks.s3.retries'));
+
+        if (defined('CURLOPT_IPRESOLVE') && defined('CURL_IPRESOLVE_V4')) {
+            $this->assertSame(CURL_IPRESOLVE_V4, $s3HttpConfig['curl'][CURLOPT_IPRESOLVE] ?? null);
+        }
+
+        Storage::fake('s3');
+        config(['filesystems.archive_disk' => 's3']);
+
+        Storage::disk('s3')->put('wadi-alain-archive/doc.pdf', str_repeat('a', 4096));
+        Storage::disk('s3')->put('wadi-alain-archive/thumbnails/photo.webp', str_repeat('b', 1024));
+
+        $storage = app(ArchiveCloudStorageInterface::class);
+
+        $inspected = $storage->inspectCloudObjects([
+            'wadi-alain-archive/doc.pdf',
+            'wadi-alain-archive/thumbnails/photo.webp',
+            'wadi-alain-archive/missing.pdf',
+            'wadi-alain-archive/doc.pdf',
+        ]);
+
+        $this->assertCount(3, $inspected);
+        $this->assertTrue($inspected['wadi-alain-archive/doc.pdf']['exists']);
+        $this->assertSame(4096, $inspected['wadi-alain-archive/doc.pdf']['size']);
+        $this->assertTrue($inspected['wadi-alain-archive/thumbnails/photo.webp']['exists']);
+        $this->assertSame(1024, $inspected['wadi-alain-archive/thumbnails/photo.webp']['size']);
+        $this->assertFalse($inspected['wadi-alain-archive/missing.pdf']['exists']);
+        $this->assertSame(0, $inspected['wadi-alain-archive/missing.pdf']['size']);
+        $this->assertNull($inspected['wadi-alain-archive/missing.pdf']['mime_type']);
     }
 }

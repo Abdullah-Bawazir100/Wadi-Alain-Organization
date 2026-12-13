@@ -24,7 +24,7 @@ class BrowsePublicSharedFolderAction
 
     /**
      * @return array{
-     *     organization: array{name: string, logo_url: ?string, portal_title: string},
+     *     organization: array{name: string, name_en: string, logo_url: ?string, portal_title: string, portal_title_en: string},
      *     shared_link: SharedLink,
      *     allow_download: bool,
      *     breadcrumbs: list<array{id: int, name: string}>,

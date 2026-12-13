@@ -61,6 +61,14 @@ services:
       AWS_DEFAULT_REGION: eu-north-1
       AWS_BUCKET: al9wel
       AWS_USE_PATH_STYLE_ENDPOINT: "false"
+      AWS_S3_CONNECT_TIMEOUT: ${AWS_S3_CONNECT_TIMEOUT:-5}
+      AWS_S3_TIMEOUT: ${AWS_S3_TIMEOUT:-20}
+      AWS_S3_FORCE_IPV4: ${AWS_S3_FORCE_IPV4:-true}
+      AWS_S3_RETRIES: ${AWS_S3_RETRIES:-2}
+
+      ORGANIZATION_NAME: ${ORGANIZATION_NAME:-مؤسسة وادي العين للتنمية الاجتماعية}
+      ORGANIZATION_NAME_EN: ${ORGANIZATION_NAME_EN:-WADI AL AIN SOCIAL DEVELOPMENT ORG. (WASDO)}
+      SHARE_PORTAL_TITLE_EN: ${SHARE_PORTAL_TITLE_EN:-Secure File Sharing Portal}
 
     depends_on:
       mysql:
@@ -131,6 +139,10 @@ services:
       AWS_DEFAULT_REGION: eu-north-1
       AWS_BUCKET: al9wel
       AWS_USE_PATH_STYLE_ENDPOINT: "false"
+      AWS_S3_CONNECT_TIMEOUT: ${AWS_S3_CONNECT_TIMEOUT:-5}
+      AWS_S3_TIMEOUT: ${AWS_S3_TIMEOUT:-20}
+      AWS_S3_FORCE_IPV4: ${AWS_S3_FORCE_IPV4:-true}
+      AWS_S3_RETRIES: ${AWS_S3_RETRIES:-2}
 
     depends_on:
       mysql:

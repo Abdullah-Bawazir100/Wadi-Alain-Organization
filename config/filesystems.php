@@ -70,6 +70,16 @@ return [
             'url' => env('AWS_URL'),
             'endpoint' => env('AWS_ENDPOINT'),
             'use_path_style_endpoint' => env('AWS_USE_PATH_STYLE_ENDPOINT', false),
+            'retries' => max(0, (int) env('AWS_S3_RETRIES', 2)),
+            'http' => array_filter([
+                'connect_timeout' => max(1.0, (float) env('AWS_S3_CONNECT_TIMEOUT', 5)),
+                'timeout' => max(1.0, (float) env('AWS_S3_TIMEOUT', 20)),
+                'curl' => (bool) env('AWS_S3_FORCE_IPV4', true)
+                    && defined('CURLOPT_IPRESOLVE')
+                    && defined('CURL_IPRESOLVE_V4')
+                    ? [CURLOPT_IPRESOLVE => CURL_IPRESOLVE_V4]
+                    : null,
+            ], static fn (mixed $value): bool => $value !== null),
             'throw' => (bool) env('AWS_S3_THROW', true),
             'report' => false,
         ],

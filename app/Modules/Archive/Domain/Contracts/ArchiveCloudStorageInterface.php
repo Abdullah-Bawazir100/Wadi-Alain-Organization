@@ -55,6 +55,17 @@ interface ArchiveCloudStorageInterface
     public function existsOnCloud(string $storageKey): bool;
 
     /**
+     * Inspect existence, byte size, and MIME type for one or more cloud objects
+     * in a single metadata pass per key (executed concurrently on AWS S3).
+     *
+     * @param  list<string>  $storageKeys
+     * @return array<string, array{exists: bool, size: int, mime_type: string|null}>
+     *
+     * @throws ArchiveStorageException
+     */
+    public function inspectCloudObjects(array $storageKeys): array;
+
+    /**
      * @throws ArchiveStorageException
      */
     public function cloudObjectSize(string $storageKey): int;

@@ -137,6 +137,7 @@ class ConfirmPresignedUploadsAction
      * @return list<array{
      *     original_name: string,
      *     storage_key: string,
+     *     thumbnail_key: string|null,
      *     extension: string|null,
      *     mime_type: string|null,
      *     size: int
@@ -145,7 +146,8 @@ class ConfirmPresignedUploadsAction
     private function verifyAllItems(array $items, string $expectedPrefix): array
     {
         $seenKeys = [];
-        $verified = [];
+        $prepared = [];
+        $keysToInspect = [];
 
         foreach ($items as $item) {
             $storageKey = ltrim(trim($item->storageKey), '/');
@@ -157,13 +159,36 @@ class ConfirmPresignedUploadsAction
                 throw new DuplicateArchiveStorageKeyException;
             }
 
-            if (! $this->cloudStorage->existsOnCloud($storageKey)) {
+            $candidateThumbnailKey = $this->normalizeCandidateThumbnailKey($item->thumbnailKey, $expectedPrefix);
+            $keysToInspect[] = $storageKey;
+
+            if ($candidateThumbnailKey !== null) {
+                $keysToInspect[] = $candidateThumbnailKey;
+            }
+
+            $prepared[] = [
+                'item' => $item,
+                'storage_key' => $storageKey,
+                'thumbnail_key' => $candidateThumbnailKey,
+            ];
+        }
+
+        $inspectedObjects = $this->cloudStorage->inspectCloudObjects(array_values(array_unique($keysToInspect)));
+        $verified = [];
+
+        foreach ($prepared as $entry) {
+            /** @var ConfirmArchiveFileItemDTO $item */
+            $item = $entry['item'];
+            $storageKey = $entry['storage_key'];
+            $objectInfo = $inspectedObjects[$storageKey] ?? ['exists' => false, 'size' => 0, 'mime_type' => null];
+
+            if (! ($objectInfo['exists'] ?? false)) {
                 throw new ArchiveObjectNotUploadedException(
                     "الملف ({$item->originalName}) غير موجود على AWS S3 أو لم يكتمل رفعه بعد."
                 );
             }
 
-            $actualSize = $this->cloudStorage->cloudObjectSize($storageKey);
+            $actualSize = (int) ($objectInfo['size'] ?? 0);
 
             if ($actualSize <= 0) {
                 throw new ArchiveObjectNotUploadedException(
@@ -180,9 +205,12 @@ class ConfirmPresignedUploadsAction
             $cleanExt = strtolower((string) pathinfo($item->originalName, PATHINFO_EXTENSION));
             $mimeType = ($item->mimeType !== null && trim($item->mimeType) !== '')
                 ? trim($item->mimeType)
-                : $this->cloudStorage->cloudObjectMimeType($storageKey);
+                : ($objectInfo['mime_type'] ?? null);
 
-            $thumbnailKey = $this->resolveVerifiedThumbnailKey($item->thumbnailKey, $expectedPrefix);
+            $candidateThumb = $entry['thumbnail_key'];
+            $thumbnailKey = ($candidateThumb !== null && ($inspectedObjects[$candidateThumb]['exists'] ?? false))
+                ? $candidateThumb
+                : null;
 
             $verified[] = [
                 'original_name' => $item->originalName,
@@ -197,7 +225,7 @@ class ConfirmPresignedUploadsAction
         return $verified;
     }
 
-    private function resolveVerifiedThumbnailKey(?string $rawThumbnailKey, string $expectedPrefix): ?string
+    private function normalizeCandidateThumbnailKey(?string $rawThumbnailKey, string $expectedPrefix): ?string
     {
         if ($rawThumbnailKey === null) {
             return null;
@@ -222,7 +250,7 @@ class ConfirmPresignedUploadsAction
             return null;
         }
 
-        return $this->cloudStorage->existsOnCloud($thumbnailKey) ? $thumbnailKey : null;
+        return $thumbnailKey;
     }
 
     /**

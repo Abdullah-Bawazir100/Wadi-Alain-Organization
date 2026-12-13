@@ -363,10 +363,18 @@ class RecycleBinApiTest extends TestCase
             ->assertJsonPath('data.deleted_files_count', 0)
             ->assertJsonPath('data.total_deleted_count', 0)
             ->assertJsonPath('data.reclaimable_size_bytes', 0)
-            ->assertJsonPath('data.reclaimable_size_human', '0 B');
+            ->assertJsonPath('data.reclaimable_size_human', '0 B')
+            ->assertJsonPath('data.file_types.pdf.count', 0)
+            ->assertJsonPath('data.file_types.word.count', 0)
+            ->assertJsonPath('data.file_types.excel.count', 0)
+            ->assertJsonPath('data.file_types.images_and_others.count', 0)
+            ->assertJsonCount(1, 'data.by_department')
+            ->assertJsonPath('data.by_department.0.is_general', true)
+            ->assertJsonPath('data.by_department.0.total_deleted_count', 0);
 
         $hrDeptId = (int) $this->postJson('/api/v1/departments', ['name' => 'قسم الموارد'])->assertCreated()->json('data.id');
         $itDeptId = (int) $this->postJson('/api/v1/departments', ['name' => 'قسم التقنية'])->assertCreated()->json('data.id');
+        $financeDeptId = (int) $this->postJson('/api/v1/departments', ['name' => 'قسم المالية'])->assertCreated()->json('data.id');
 
         $hrMain = Folder::query()->where('department_id', $hrDeptId)->where('parent_id', $rootFolder->id)->firstOrFail();
         $itMain = Folder::query()->where('department_id', $itDeptId)->where('parent_id', $rootFolder->id)->firstOrFail();
@@ -379,11 +387,13 @@ class RecycleBinApiTest extends TestCase
         // Keep an active file inside HR main (must NOT be counted in Recycle Bin stats)
         $this->uploadMockedFile($hrMain->id, 'active-hr.pdf', 'application/pdf', sizeBytes: 1024);
 
-        // Files to be soft-deleted
+        // Files across PDF, Word, Excel, and Images & Others to be soft-deleted
         $this->uploadMockedFile($hrParent, 'hr-1.pdf', 'application/pdf', sizeBytes: 512);
-        $this->uploadMockedFile($hrChild, 'hr-2.pdf', 'application/pdf', sizeBytes: 1536);
-        $this->uploadMockedFile($itFolder, 'it-1.pdf', 'application/pdf', sizeBytes: 4096);
-        $generalFile = $this->uploadMockedFile($generalFolder, 'gen-1.pdf', 'application/pdf', sizeBytes: 2048);
+        $this->uploadMockedFile($hrChild, 'hr-letter.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', sizeBytes: 1536);
+        $this->uploadMockedFile($itFolder, 'it-budget.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', sizeBytes: 2048);
+        $this->uploadMockedFile($itFolder, 'it-report.csv', 'text/csv', sizeBytes: 1024);
+        $this->uploadMockedFile($itFolder, 'it-diagram.png', 'image/png', sizeBytes: 1024);
+        $generalFile = $this->uploadMockedFile($generalFolder, 'gen-archive.zip', 'application/zip', sizeBytes: 2048);
 
         $this->deleteJson('/api/v1/archive/folders', [
             'folder_ids' => [$hrParent, $itFolder],
@@ -392,23 +402,44 @@ class RecycleBinApiTest extends TestCase
 
         $this->deleteJson('/api/v1/archive/files', ['file_id' => $generalFile->id])->assertOk();
 
-        // Super Admin sees all 3 deleted folders (hrParent, hrChild, itFolder) + 4 deleted files (8192 bytes = 8 KB)
-        $this->getJson('/api/v1/recycle-bin/stats')
+        // Super Admin sees all 3 deleted folders + 6 deleted files (8192 bytes = 8 KB), file types breakdown, and all 3 departments (incl. Finance 0) + General
+        $adminStats = $this->getJson('/api/v1/recycle-bin/stats')
             ->assertOk()
             ->assertJsonPath('data.deleted_folders_count', 3)
-            ->assertJsonPath('data.deleted_files_count', 4)
-            ->assertJsonPath('data.total_deleted_count', 7)
+            ->assertJsonPath('data.deleted_files_count', 6)
+            ->assertJsonPath('data.total_deleted_count', 9)
             ->assertJsonPath('data.reclaimable_size_bytes', 8192)
-            ->assertJsonPath('data.reclaimable_size_human', '8 KB');
+            ->assertJsonPath('data.reclaimable_size_human', '8 KB')
+            ->assertJsonPath('data.file_types.pdf.count', 1)
+            ->assertJsonPath('data.file_types.pdf.size_bytes', 512)
+            ->assertJsonPath('data.file_types.word.count', 1)
+            ->assertJsonPath('data.file_types.word.size_bytes', 1536)
+            ->assertJsonPath('data.file_types.excel.count', 2)
+            ->assertJsonPath('data.file_types.excel.size_bytes', 3072)
+            ->assertJsonPath('data.file_types.images_and_others.count', 2)
+            ->assertJsonPath('data.file_types.images_and_others.size_bytes', 3072)
+            ->assertJsonCount(4, 'data.by_department');
 
-        // Super Admin filtered by HR department sees ONLY HR deleted subtree (2 folders, 2 files, 2048 bytes)
+        $byDept = collect($adminStats->json('data.by_department'));
+        $this->assertSame(4, $byDept->firstWhere('department_id', $hrDeptId)['total_deleted_count']);
+        $this->assertSame(4, $byDept->firstWhere('department_id', $itDeptId)['total_deleted_count']);
+        $this->assertSame(0, $byDept->firstWhere('department_id', $financeDeptId)['total_deleted_count']);
+        $this->assertSame(1, $byDept->firstWhere('is_general', true)['total_deleted_count']);
+
+        // Super Admin filtered by HR department sees ONLY HR deleted subtree (2 folders, 2 files: 1 PDF + 1 Word, 2048 bytes)
         $this->getJson("/api/v1/recycle-bin/stats?department_id={$hrDeptId}")
             ->assertOk()
             ->assertJsonPath('data.deleted_folders_count', 2)
             ->assertJsonPath('data.deleted_files_count', 2)
             ->assertJsonPath('data.total_deleted_count', 4)
             ->assertJsonPath('data.reclaimable_size_bytes', 2048)
-            ->assertJsonPath('data.reclaimable_size_human', '2 KB');
+            ->assertJsonPath('data.reclaimable_size_human', '2 KB')
+            ->assertJsonPath('data.file_types.pdf.count', 1)
+            ->assertJsonPath('data.file_types.word.count', 1)
+            ->assertJsonPath('data.file_types.excel.count', 0)
+            ->assertJsonPath('data.file_types.images_and_others.count', 0)
+            ->assertJsonCount(1, 'data.by_department')
+            ->assertJsonPath('data.by_department.0.department_id', $hrDeptId);
 
         // HR user sees ONLY HR + General items (2 folders, 3 files, total 5, 4096 bytes = 4 KB)
         $hrUser = User::factory()->active()->forDepartment(Department::findOrFail($hrDeptId))->create([
@@ -426,7 +457,20 @@ class RecycleBinApiTest extends TestCase
             ->assertJsonPath('data.deleted_files_count', 3)
             ->assertJsonPath('data.total_deleted_count', 5)
             ->assertJsonPath('data.reclaimable_size_bytes', 4096)
-            ->assertJsonPath('data.reclaimable_size_human', '4 KB');
+            ->assertJsonPath('data.reclaimable_size_human', '4 KB')
+            ->assertJsonPath('data.file_types.pdf.count', 1)
+            ->assertJsonPath('data.file_types.word.count', 1)
+            ->assertJsonPath('data.file_types.excel.count', 0)
+            ->assertJsonPath('data.file_types.images_and_others.count', 1)
+            ->assertJsonCount(2, 'data.by_department')
+            ->assertJsonPath('data.by_department.0.department_id', $hrDeptId)
+            ->assertJsonPath('data.by_department.1.is_general', true);
+
+        // HR user passing IT department filter receives 0 items and empty department list (no leakage)
+        $this->getJson("/api/v1/recycle-bin/stats?department_id={$itDeptId}")
+            ->assertOk()
+            ->assertJsonPath('data.total_deleted_count', 0)
+            ->assertJsonCount(0, 'data.by_department');
 
         // Emptying Recycle Bin as HR user clears HR + General stats to zero while preserving IT items
         $this->deleteJson('/api/v1/recycle-bin/empty')->assertOk();
@@ -443,10 +487,12 @@ class RecycleBinApiTest extends TestCase
         $this->getJson('/api/v1/recycle-bin/stats')
             ->assertOk()
             ->assertJsonPath('data.deleted_folders_count', 1)
-            ->assertJsonPath('data.deleted_files_count', 1)
-            ->assertJsonPath('data.total_deleted_count', 2)
+            ->assertJsonPath('data.deleted_files_count', 3)
+            ->assertJsonPath('data.total_deleted_count', 4)
             ->assertJsonPath('data.reclaimable_size_bytes', 4096)
-            ->assertJsonPath('data.reclaimable_size_human', '4 KB');
+            ->assertJsonPath('data.reclaimable_size_human', '4 KB')
+            ->assertJsonPath('data.file_types.excel.count', 2)
+            ->assertJsonPath('data.file_types.images_and_others.count', 1);
     }
 
     private function uploadMockedFile(

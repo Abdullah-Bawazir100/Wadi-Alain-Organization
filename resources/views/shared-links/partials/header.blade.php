@@ -1,11 +1,16 @@
+@php
+    $nameEn = $org['name_en'] ?? config('sharing.organization_name_en', 'WADI AL AIN SOCIAL DEVELOPMENT ORG. (WASDO)');
+    $portalTitleEn = $org['portal_title_en'] ?? config('sharing.portal_title_en', 'Secure File Sharing Portal');
+@endphp
 <header class="wa-header">
     <div class="wa-header-inner">
-        <div class="wa-brand">
+        {{-- Right Side (Arabic Brand + Logo) --}}
+        <div class="wa-brand wa-brand-ar">
             <div class="wa-logo-tile">
                 @if (! empty($org['logo_url']))
                     <img src="{{ $org['logo_url'] }}" alt="{{ $org['name'] }}">
                 @else
-                    <svg width="32" height="32" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+                    <svg width="30" height="30" viewBox="0 0 36 36" fill="none" aria-hidden="true">
                         <path d="M18 3L5 8.5V17.5C5 25.4 10.5 31.8 18 33.5C25.5 31.8 31 25.4 31 17.5V8.5L18 3Z" fill="#020066"/>
                         <path d="M11 14C11 12.9 11.9 12 13 12H16.5L18.2 14H23C24.1 14 25 14.9 25 16V23C25 24.1 24.1 25 23 25H13C11.9 25 11 24.1 11 23V14Z" fill="#cd9933"/>
                     </svg>
@@ -22,6 +27,7 @@
             </div>
         </div>
 
+        {{-- Center (Link Permissions, Expiry & Theme Toggle) --}}
         <div class="wa-header-actions">
             {{ $slot ?? '' }}
 
@@ -43,6 +49,29 @@
                     <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
                 </svg>
             </button>
+        </div>
+
+        {{-- Left Side (English Brand + Logo mirroring Arabic layout) --}}
+        <div class="wa-brand wa-brand-en" dir="ltr">
+            <div class="wa-logo-tile">
+                @if (! empty($org['logo_url']))
+                    <img src="{{ $org['logo_url'] }}" alt="{{ $nameEn }}">
+                @else
+                    <svg width="30" height="30" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+                        <path d="M18 3L5 8.5V17.5C5 25.4 10.5 31.8 18 33.5C25.5 31.8 31 25.4 31 17.5V8.5L18 3Z" fill="#020066"/>
+                        <path d="M11 14C11 12.9 11.9 12 13 12H16.5L18.2 14H23C24.1 14 25 14.9 25 16V23C25 24.1 24.1 25 23 25H13C11.9 25 11 24.1 11 23V14Z" fill="#cd9933"/>
+                    </svg>
+                @endif
+            </div>
+            <div class="wa-brand-text">
+                <span class="wa-brand-title wa-brand-title-en">{{ $nameEn }}</span>
+                <p class="wa-brand-subtitle">
+                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                    </svg>
+                    {{ $portalTitleEn }}
+                </p>
+            </div>
         </div>
     </div>
 </header>

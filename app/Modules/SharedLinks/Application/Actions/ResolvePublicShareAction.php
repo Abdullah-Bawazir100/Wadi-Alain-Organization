@@ -30,7 +30,7 @@ class ResolvePublicShareAction
 
     /**
      * @return array{
-     *     organization: array{name: string, logo_url: ?string, portal_title: string},
+     *     organization: array{name: string, name_en: string, logo_url: ?string, portal_title: string, portal_title_en: string},
      *     shared_link: SharedLink,
      *     requires_password: bool,
      *     unlocked: bool,

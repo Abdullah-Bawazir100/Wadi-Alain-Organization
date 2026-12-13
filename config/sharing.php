@@ -40,9 +40,13 @@ return [
 
     'organization_name' => env('ORGANIZATION_NAME', 'مؤسسة وادي العين للتنمية الاجتماعية'),
 
+    'organization_name_en' => env('ORGANIZATION_NAME_EN', 'WADI AL AIN SOCIAL DEVELOPMENT ORG. (WASDO)'),
+
     'organization_logo_url' => env('ORGANIZATION_LOGO_URL', '/images/organization-logo.jpg'),
 
     'portal_title' => env('SHARE_PORTAL_TITLE', 'بوابة مشاركة الملفات الآمنة'),
+
+    'portal_title_en' => env('SHARE_PORTAL_TITLE_EN', 'Secure File Sharing Portal'),
 
     'brand_colors' => [
         'primary' => '#020066',

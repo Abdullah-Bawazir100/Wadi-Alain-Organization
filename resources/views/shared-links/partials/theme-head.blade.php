@@ -132,32 +132,37 @@
         transition: background-color 0.2s ease, border-color 0.2s ease;
     }
     .wa-header-inner {
-        max-width: 1220px;
+        max-width: 1280px;
         margin: 0 auto;
-        padding: 0 20px;
-        min-height: 76px;
-        display: flex;
+        padding: 10px 20px;
+        min-height: 78px;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
         align-items: center;
-        justify-content: space-between;
         gap: 16px;
-        flex-wrap: wrap;
-        padding-top: 10px;
-        padding-bottom: 10px;
     }
     .wa-brand {
         display: flex;
         align-items: center;
-        gap: 12px;
+        gap: 11px;
         text-decoration: none;
         min-width: 0;
     }
+    .wa-brand-ar {
+        justify-self: start;
+        text-align: right;
+    }
+    .wa-brand-en {
+        justify-self: end;
+        text-align: left;
+    }
     .wa-logo-tile {
-        width: 48px;
-        height: 48px;
-        border-radius: 16px;
+        width: 46px;
+        height: 46px;
+        border-radius: 15px;
         background: #ffffff;
         border: 1px solid var(--border-subtle);
-        padding: 6px;
+        padding: 5px;
         display: flex;
         align-items: center;
         justify-content: center;
@@ -181,14 +186,18 @@
     }
     .wa-brand-title {
         margin: 0;
-        font-size: 15.5px;
+        font-size: 15px;
         font-weight: 800;
         color: var(--text-primary);
         line-height: 1.25;
     }
+    .wa-brand-title-en {
+        font-size: 11.5px;
+        letter-spacing: 0.01em;
+    }
     .wa-brand-subtitle {
         margin: 0;
-        font-size: 12px;
+        font-size: 11.5px;
         font-weight: 700;
         color: var(--text-accent);
         display: inline-flex;
@@ -197,10 +206,57 @@
         line-height: 1.25;
     }
     .wa-header-actions {
+        justify-self: center;
         display: flex;
         align-items: center;
-        gap: 10px;
+        justify-content: center;
+        gap: 8px;
         flex-wrap: wrap;
+        padding: 5px 8px;
+        border-radius: 16px;
+        background: var(--bg-surface-alt);
+        border: 1px solid var(--border-subtle);
+    }
+    @media (max-width: 1120px) {
+        .wa-header-inner {
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+            gap: 12px 16px;
+        }
+        .wa-brand-ar {
+            order: 1;
+            justify-self: start;
+        }
+        .wa-brand-en {
+            order: 2;
+            justify-self: end;
+        }
+        .wa-header-actions {
+            order: 3;
+            grid-column: 1 / -1;
+            justify-self: center;
+        }
+    }
+    @media (max-width: 680px) {
+        .wa-header-inner {
+            grid-template-columns: 1fr;
+            justify-items: center;
+            text-align: center;
+        }
+        .wa-brand-ar,
+        .wa-brand-en {
+            justify-self: center;
+        }
+        .wa-logo-tile {
+            width: 40px;
+            height: 40px;
+            border-radius: 12px;
+        }
+        .wa-brand-title {
+            font-size: 14px;
+        }
+        .wa-brand-title-en {
+            font-size: 11px;
+        }
     }
     .wa-pill {
         display: inline-flex;
@@ -318,9 +374,31 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
-        gap: 12px;
+        gap: 16px;
         flex-wrap: wrap;
         font-size: 12px;
         font-weight: 700;
+    }
+    .wa-footer-col {
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+    }
+    .wa-footer-title {
+        color: var(--text-primary);
+        font-weight: 800;
+    }
+    .wa-footer-sub {
+        color: var(--text-accent);
+        font-size: 11.5px;
+        font-weight: 700;
+    }
+    .wa-footer-en {
+        text-align: left;
+    }
+    @media (max-width: 720px) {
+        .wa-footer-en {
+            text-align: right;
+        }
     }
 </style>

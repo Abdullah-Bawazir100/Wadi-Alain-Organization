@@ -245,10 +245,11 @@ class ArchiveActionsAndJobTest extends TestCase
             ['id' => 1, 'name' => 'wadi-alain-archive'],
             ['id' => 10, 'name' => 'العقود'],
         ]);
-        $cloudStorage->shouldReceive('ensureFolderOnCloud')
+        $cloudStorage->shouldReceive('buildFolderS3Path')
             ->once()
             ->with(['wadi-alain-archive', 'العقود'])
             ->andReturn('wadi-alain-archive/العقود');
+        $cloudStorage->shouldNotReceive('ensureFolderOnCloud');
         $cloudStorage->shouldReceive('bucketName')->once()->andReturn('wadi-bucket');
         $cloudStorage->shouldReceive('generateFileStorageKey')
             ->once()
@@ -310,7 +311,16 @@ class ArchiveActionsAndJobTest extends TestCase
             ->andReturn('wadi-alain-archive/العقود');
         $cloudStorage->shouldReceive('bucketName')->once()->andReturn('wadi-bucket');
         $fileRepo->shouldReceive('existsByStorageKey')->once()->with('wadi-alain-archive/العقود/uuid.pdf')->andReturn(false);
-        $cloudStorage->shouldReceive('existsOnCloud')->once()->with('wadi-alain-archive/العقود/uuid.pdf')->andReturn(false);
+        $cloudStorage->shouldReceive('inspectCloudObjects')
+            ->once()
+            ->with(['wadi-alain-archive/العقود/uuid.pdf'])
+            ->andReturn([
+                'wadi-alain-archive/العقود/uuid.pdf' => [
+                    'exists' => false,
+                    'size' => 0,
+                    'mime_type' => null,
+                ],
+            ]);
 
         try {
             $confirmAction->execute(new ConfirmArchiveUploadsDTO(
@@ -348,8 +358,16 @@ class ArchiveActionsAndJobTest extends TestCase
             ->andReturn('wadi-alain-archive/العقود');
         $cloudStorage->shouldReceive('bucketName')->once()->andReturn('wadi-bucket');
         $fileRepo->shouldReceive('existsByStorageKey')->once()->with('wadi-alain-archive/العقود/uuid.pdf')->andReturn(false);
-        $cloudStorage->shouldReceive('existsOnCloud')->once()->with('wadi-alain-archive/العقود/uuid.pdf')->andReturn(true);
-        $cloudStorage->shouldReceive('cloudObjectSize')->once()->with('wadi-alain-archive/العقود/uuid.pdf')->andReturn(4096);
+        $cloudStorage->shouldReceive('inspectCloudObjects')
+            ->once()
+            ->with(['wadi-alain-archive/العقود/uuid.pdf'])
+            ->andReturn([
+                'wadi-alain-archive/العقود/uuid.pdf' => [
+                    'exists' => true,
+                    'size' => 4096,
+                    'mime_type' => 'application/pdf',
+                ],
+            ]);
         $fileRepo->shouldReceive('create')
             ->once()
             ->with([
@@ -779,5 +797,135 @@ class ArchiveActionsAndJobTest extends TestCase
         $results = $action->execute(new MoveFilesDTO(fileIds: [60], targetFolderId: 11), $actor);
         $this->assertCount(1, $results);
         $this->assertSame('wadi-alain-archive/الأرشيف/uuid-1.jpg', $results->first()->storage_key);
+    }
+
+    public function test_confirm_inspects_multiple_files_and_thumbnails_in_single_batch_call(): void
+    {
+        $uploader = $this->departmentMember(2, [4]);
+
+        $folder = new Folder;
+        $folder->forceFill([
+            'id' => 10,
+            'name' => 'العقود',
+            'parent_id' => 1,
+            'department_id' => 4,
+        ]);
+
+        $folderRepo = Mockery::mock(FolderRepositoryInterface::class);
+        $fileRepo = Mockery::mock(FileRepositoryInterface::class);
+        $cloudStorage = Mockery::mock(ArchiveCloudStorageInterface::class);
+        $logger = Mockery::mock(ActivityLoggerInterface::class);
+        $cache = Mockery::mock(ResponseCacheInvalidatorInterface::class);
+
+        $confirmAction = new ConfirmPresignedUploadsAction($folderRepo, $fileRepo, $cloudStorage, $logger, $cache);
+
+        $folderRepo->shouldReceive('findById')->once()->with(10)->andReturn($folder);
+        $folderRepo->shouldReceive('resolveAncestorChain')->once()->with($folder)->andReturn([
+            ['id' => 1, 'name' => 'wadi-alain-archive'],
+            ['id' => 10, 'name' => 'العقود'],
+        ]);
+        $cloudStorage->shouldReceive('buildFolderS3Path')
+            ->once()
+            ->with(['wadi-alain-archive', 'العقود'])
+            ->andReturn('wadi-alain-archive/العقود');
+        $cloudStorage->shouldReceive('bucketName')->once()->andReturn('wadi-bucket');
+
+        $imgKey = 'wadi-alain-archive/العقود/photo.png';
+        $thumbKey = 'wadi-alain-archive/العقود/thumbnails/photo.webp';
+        $pdfKey = 'wadi-alain-archive/العقود/doc.pdf';
+
+        $fileRepo->shouldReceive('existsByStorageKey')->once()->with($imgKey)->andReturn(false);
+        $fileRepo->shouldReceive('existsByStorageKey')->once()->with($pdfKey)->andReturn(false);
+
+        $cloudStorage->shouldNotReceive('existsOnCloud');
+        $cloudStorage->shouldNotReceive('cloudObjectSize');
+        $cloudStorage->shouldNotReceive('cloudObjectMimeType');
+
+        $cloudStorage->shouldReceive('inspectCloudObjects')
+            ->once()
+            ->with([$imgKey, $thumbKey, $pdfKey])
+            ->andReturn([
+                $imgKey => ['exists' => true, 'size' => 2048, 'mime_type' => 'image/png'],
+                $thumbKey => ['exists' => false, 'size' => 0, 'mime_type' => null],
+                $pdfKey => ['exists' => true, 'size' => 8192, 'mime_type' => 'application/pdf'],
+            ]);
+
+        $savedImg = new File;
+        $savedImg->forceFill([
+            'id' => 70,
+            'original_name' => 'photo.png',
+            'storage_key' => $imgKey,
+            'thumbnail_key' => null,
+            'bucket' => 'wadi-bucket',
+            'mime_type' => 'image/png',
+            'extension' => 'png',
+            'status' => File::STATUS_UPLOADED,
+            'size' => 2048,
+            'folder_id' => 10,
+            'uploaded_by' => 2,
+        ]);
+
+        $savedPdf = new File;
+        $savedPdf->forceFill([
+            'id' => 71,
+            'original_name' => 'doc.pdf',
+            'storage_key' => $pdfKey,
+            'thumbnail_key' => null,
+            'bucket' => 'wadi-bucket',
+            'mime_type' => 'application/pdf',
+            'extension' => 'pdf',
+            'status' => File::STATUS_UPLOADED,
+            'size' => 8192,
+            'folder_id' => 10,
+            'uploaded_by' => 2,
+        ]);
+
+        $fileRepo->shouldReceive('create')
+            ->once()
+            ->with([
+                'original_name' => 'photo.png',
+                'storage_key' => $imgKey,
+                'bucket' => 'wadi-bucket',
+                'mime_type' => 'image/png',
+                'extension' => 'png',
+                'status' => File::STATUS_UPLOADED,
+                'size' => 2048,
+                'folder_id' => 10,
+                'uploaded_by' => 2,
+            ])
+            ->andReturn($savedImg);
+
+        $fileRepo->shouldReceive('create')
+            ->once()
+            ->with([
+                'original_name' => 'doc.pdf',
+                'storage_key' => $pdfKey,
+                'bucket' => 'wadi-bucket',
+                'mime_type' => 'application/pdf',
+                'extension' => 'pdf',
+                'status' => File::STATUS_UPLOADED,
+                'size' => 8192,
+                'folder_id' => 10,
+                'uploaded_by' => 2,
+            ])
+            ->andReturn($savedPdf);
+
+        $fileRepo->shouldReceive('findById')->once()->with(70)->andReturn($savedImg);
+        $fileRepo->shouldReceive('findById')->once()->with(71)->andReturn($savedPdf);
+        $cache->shouldReceive('clear')->once();
+        $logger->shouldReceive('record')->twice();
+
+        $confirmed = $confirmAction->execute(new ConfirmArchiveUploadsDTO(
+            folderId: 10,
+            files: [
+                new ConfirmArchiveFileItemDTO($imgKey, 'photo.png', 'image/png', 2048, $thumbKey),
+                new ConfirmArchiveFileItemDTO($pdfKey, 'doc.pdf', null, 8192),
+            ],
+        ), $uploader);
+
+        $this->assertCount(2, $confirmed);
+        $this->assertNull($confirmed[0]->thumbnail_key);
+        $this->assertSame('application/pdf', $confirmed[1]->mime_type);
+        $this->assertSame(8192, $confirmed[1]->size);
     }
 }

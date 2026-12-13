@@ -1,7 +1,17 @@
+@php
+    $nameEn = $org['name_en'] ?? config('sharing.organization_name_en', 'WADI AL AIN SOCIAL DEVELOPMENT ORG. (WASDO)');
+    $portalTitleEn = $org['portal_title_en'] ?? config('sharing.portal_title_en', 'Secure File Sharing Portal');
+@endphp
 <footer class="wa-footer">
     <div class="wa-footer-inner">
-        <span>&copy; {{ date('Y') }} {{ $org['name'] }} — جميع الحقوق محفوظة.</span>
-        <span>نظام الأرشفة وإدارة المشروعات الرقمي · بوابة مشاركة آمنة</span>
+        <div class="wa-footer-col">
+            <span class="wa-footer-title">&copy; {{ date('Y') }} {{ $org['name'] }} — جميع الحقوق محفوظة.</span>
+            <span class="wa-footer-sub">{{ $org['portal_title'] }} &middot; نظام الأرشفة وإدارة المشروعات الرقمي</span>
+        </div>
+        <div class="wa-footer-col wa-footer-en" dir="ltr">
+            <span class="wa-footer-title">&copy; {{ date('Y') }} {{ $nameEn }} — All Rights Reserved.</span>
+            <span class="wa-footer-sub">{{ $portalTitleEn }} &middot; Digital Archive &amp; Development System</span>
+        </div>
     </div>
 </footer>
 <script>

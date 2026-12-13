@@ -502,12 +502,19 @@ class SharedLinksApiTest extends TestCase
         $hrShareDb = SharedLink::query()->where('uuid', $hrShareUuid)->firstOrFail();
         $this->assertSame(120, (int) round(now()->diffInHours($hrShareDb->expires_at)));
 
-        // Blade portal shows updated institutional branding
+        // Blade portal shows updated institutional branding (Arabic + English in header & footer)
         auth()->forgetGuards();
-        $this->withoutToken()->get("/share/{$hrToken}")
+        $portalResponse = $this->withoutToken()->get("/share/{$hrToken}")
             ->assertOk()
             ->assertSee('أرشيف وادي العين')
-            ->assertSee('بوابة المشاركة المؤسسية');
+            ->assertSee('بوابة المشاركة المؤسسية')
+            ->assertSee('WADI AL AIN SOCIAL DEVELOPMENT ORG. (WASDO)')
+            ->assertSee('Secure File Sharing Portal');
+
+        $html = (string) $portalResponse->getContent();
+        $this->assertGreaterThanOrEqual(2, substr_count($html, 'WADI AL AIN SOCIAL DEVELOPMENT ORG. (WASDO)'));
+        $this->assertGreaterThanOrEqual(2, substr_count($html, 'Secure File Sharing Portal'));
+        $this->assertSame(2, substr_count($html, 'class="wa-logo-tile"'));
 
         // Without `shared-links.view`, HR employee sees ONLY their own 2 links!
         Sanctum::actingAs($hrEmployee->fresh(), ['*']);

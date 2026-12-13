@@ -19,7 +19,7 @@ class VerifyPublicSharePasswordAction
 
     /**
      * @return array{
-     *     organization: array{name: string, logo_url: ?string, portal_title: string},
+     *     organization: array{name: string, name_en: string, logo_url: ?string, portal_title: string, portal_title_en: string},
      *     unlock_token: string,
      *     expires_at: CarbonInterface
      * }

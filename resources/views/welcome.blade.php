@@ -1,8 +1,10 @@
 @php
     $org = [
         'name' => (string) config('sharing.organization_name', 'مؤسسة وادي العين للتنمية الاجتماعية'),
+        'name_en' => (string) config('sharing.organization_name_en', 'WADI AL AIN SOCIAL DEVELOPMENT ORG. (WASDO)'),
         'logo_url' => asset(ltrim((string) config('sharing.organization_logo_url', '/images/organization-logo.jpg'), '/')),
         'portal_title' => 'نظام إدارة الأرشيف والمشاريع التنموية',
+        'portal_title_en' => 'Digital Archive & Development Projects System',
         'colors' => [
             'primary' => (string) config('sharing.brand_colors.primary', '#020066'),
             'secondary' => (string) config('sharing.brand_colors.secondary', '#cd9933'),
