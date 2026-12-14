@@ -10,4 +10,4 @@ require app_path('Modules/Archive/Presentation/API/Routes/v1.php');
 require app_path('Modules/AI/Presentation/API/Routes/v1.php');
 require app_path('Modules/RecycleBin/Presentation/API/Routes/v1.php');
 require app_path('Modules/SharedLinks/Presentation/API/Routes/v1.php');
-
+require app_path('Modules/Home/Presentation/API/Routes/v1.php');
