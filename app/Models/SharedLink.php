@@ -22,6 +22,7 @@ class SharedLink extends Model
     protected $fillable = [
         'uuid',
         'token_hash',
+        'token_encrypted',
         'title',
         'resource_type',
         'resource_id',
@@ -43,6 +44,7 @@ class SharedLink extends Model
      */
     protected $hidden = [
         'token_hash',
+        'token_encrypted',
         'password_hash',
     ];
 

@@ -24,6 +24,7 @@ use App\Shared\ActivityLog\Contracts\ActivityLoggerInterface;
 use App\Shared\ActivityLog\DTOs\RecordActivityDTO;
 use App\Shared\ActivityLog\Enums\ActivityEvent;
 use App\Shared\Settings\Contracts\SharingSettingsProviderInterface;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\Hash;
 
 class CreateSharedLinkAction
@@ -108,6 +109,7 @@ class CreateSharedLinkAction
 
         $sharedLink = $this->sharedLinkRepository->create([
             'token_hash' => $tokenHash,
+            'token_encrypted' => Crypt::encryptString($plainToken),
             'title' => $dto->title !== null && trim($dto->title) !== '' ? trim($dto->title) : null,
             'resource_type' => $dto->resourceType->value,
             'resource_id' => $dto->resourceId,

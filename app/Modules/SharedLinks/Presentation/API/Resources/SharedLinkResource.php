@@ -3,9 +3,12 @@
 namespace App\Modules\SharedLinks\Presentation\API\Resources;
 
 use App\Models\SharedLink;
+use App\Modules\SharedLinks\Domain\Contracts\ShareTokenGeneratorInterface;
 use App\Modules\SharedLinks\Domain\Enums\ShareResourceType;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
+use Illuminate\Support\Facades\Crypt;
+use Throwable;
 
 /**
  * @mixin SharedLink
@@ -34,7 +37,7 @@ class SharedLinkResource extends JsonResource
             'allow_view' => (bool) $this->allow_view,
             'allow_download' => (bool) $this->allow_download,
             'password_protected' => $this->requiresPassword(),
-            'share_url' => $this->when($this->shareUrl !== null, $this->shareUrl),
+            'share_url' => $this->resolveShareUrl(),
             'department_id' => $this->department_id !== null ? (int) $this->department_id : null,
             'department' => $this->whenLoaded('department', fn () => $this->department !== null ? [
                 'id' => $this->department->id,
@@ -57,6 +60,39 @@ class SharedLinkResource extends JsonResource
             'created_at' => $this->created_at?->toISOString(),
             'updated_at' => $this->updated_at?->toISOString(),
         ];
+    }
+
+    private function resolveShareUrl(): ?string
+    {
+        if (
+            $this->shareUrl !== null
+            && str_contains($this->shareUrl, '/')
+        ) {
+            return $this->shareUrl;
+        }
+
+        $encrypted = $this->getAttributes()['token_encrypted'] ?? null;
+
+        if (! is_string($encrypted) || trim($encrypted) === '') {
+            return null;
+        }
+
+        try {
+            $plainToken = Crypt::decryptString($encrypted);
+
+            if (app()->bound(ShareTokenGeneratorInterface::class)) {
+                return app(ShareTokenGeneratorInterface::class)->buildPublicUrl($plainToken);
+            }
+
+            $baseUrl = rtrim((string) config('sharing.frontend_url', config('app.url', 'http://localhost')), '/');
+            $prefix = trim((string) config('sharing.public_path_prefix', 'share'), '/');
+
+            return $prefix !== ''
+                ? "{$baseUrl}/{$prefix}/{$plainToken}"
+                : "{$baseUrl}/{$plainToken}";
+        } catch (Throwable) {
+            return null;
+        }
     }
 
     private function resolveResourceName(): ?string
