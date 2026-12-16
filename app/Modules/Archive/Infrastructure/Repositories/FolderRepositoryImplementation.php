@@ -149,36 +149,105 @@ class FolderRepositoryImplementation implements FolderRepositoryInterface
 
     public function resolveAncestorChain(Folder $folder): array
     {
-        $chain = [
-            [
-                'id' => (int) $folder->id,
-                'name' => (string) $folder->name,
-            ],
-        ];
+        $folderId = (int) $folder->id;
+        $parentId = $folder->parent_id !== null ? (int) $folder->parent_id : null;
 
-        $visited = [(int) $folder->id => true];
-        $currentParentId = $folder->parent_id !== null ? (int) $folder->parent_id : null;
-
-        while ($currentParentId !== null && ! isset($visited[$currentParentId])) {
-            $visited[$currentParentId] = true;
-
-            $parent = Folder::withTrashed()
-                ->select(['id', 'name', 'parent_id'])
-                ->find($currentParentId);
-
-            if ($parent === null) {
-                break;
-            }
-
-            array_unshift($chain, [
-                'id' => (int) $parent->id,
-                'name' => (string) $parent->name,
-            ]);
-
-            $currentParentId = $parent->parent_id !== null ? (int) $parent->parent_id : null;
+        if ($parentId === null) {
+            return [
+                [
+                    'id' => $folderId,
+                    'name' => (string) $folder->name,
+                ],
+            ];
         }
 
+        $parentChains = $this->resolveAncestorChainsByIds([$parentId]);
+        $chain = $parentChains[$parentId] ?? [];
+        $chain[] = [
+            'id' => $folderId,
+            'name' => (string) $folder->name,
+        ];
+
         return $chain;
+    }
+
+    public function resolveAncestorChainsByIds(array $folderIds): array
+    {
+        $seedIds = array_values(array_unique(array_filter(
+            array_map('intval', $folderIds),
+            static fn (int $id): bool => $id > 0
+        )));
+
+        if ($seedIds === []) {
+            return [];
+        }
+
+        /** @var array<int, array{id: int, name: string, parent_id: int|null}|null> $nodes */
+        $nodes = [];
+        $toFetch = $seedIds;
+
+        while ($toFetch !== []) {
+            $fetched = Folder::withTrashed()
+                ->select(['id', 'name', 'parent_id'])
+                ->whereIn('id', $toFetch)
+                ->get();
+
+            $nextFetch = [];
+
+            foreach ($fetched as $row) {
+                $id = (int) $row->id;
+                $parentId = $row->parent_id !== null ? (int) $row->parent_id : null;
+
+                $nodes[$id] = [
+                    'id' => $id,
+                    'name' => (string) $row->name,
+                    'parent_id' => $parentId,
+                ];
+
+                if ($parentId !== null && ! array_key_exists($parentId, $nodes)) {
+                    $nextFetch[$parentId] = $parentId;
+                }
+            }
+
+            foreach ($toFetch as $requestedId) {
+                if (! array_key_exists($requestedId, $nodes)) {
+                    $nodes[$requestedId] = null;
+                }
+            }
+
+            $toFetch = array_values(array_filter(
+                $nextFetch,
+                static fn (int $id): bool => ! array_key_exists($id, $nodes)
+            ));
+        }
+
+        $chains = [];
+
+        foreach ($seedIds as $seedId) {
+            $chain = [];
+            $visited = [];
+            $cursor = $seedId;
+
+            while ($cursor !== null && ! isset($visited[$cursor])) {
+                $visited[$cursor] = true;
+                $node = $nodes[$cursor] ?? null;
+
+                if ($node === null) {
+                    break;
+                }
+
+                array_unshift($chain, [
+                    'id' => $node['id'],
+                    'name' => $node['name'],
+                ]);
+
+                $cursor = $node['parent_id'];
+            }
+
+            $chains[$seedId] = $chain;
+        }
+
+        return $chains;
     }
 
     public function collectSubtreeFolderIds(int $folderId): array

@@ -4,6 +4,7 @@ namespace App\Modules\Archive\Application\Actions;
 
 use App\Models\User;
 use App\Modules\Archive\Application\DTOs\FileFilterDTO;
+use App\Modules\Archive\Application\Services\ArchivePathResolver;
 use App\Modules\Archive\Domain\Exceptions\FolderNotFoundException;
 use App\Modules\Archive\Domain\Exceptions\UnauthorizedDepartmentFolderAccessException;
 use App\Modules\Archive\Domain\Repositories\FileRepositoryInterface;
@@ -17,6 +18,7 @@ class ListFilesAction
         private readonly FileRepositoryInterface $fileRepository,
         private readonly FolderRepositoryInterface $folderRepository,
         private readonly ArchiveFolderAccessGuard $accessGuard = new ArchiveFolderAccessGuard,
+        private readonly ArchivePathResolver $pathResolver = new ArchivePathResolver,
     ) {}
 
     /**
@@ -39,6 +41,9 @@ class ListFilesAction
             }
         }
 
-        return $this->fileRepository->paginate($filter->withAccessibleDepartmentIds($accessibleDepartmentIds));
+        $paginator = $this->fileRepository->paginate($filter->withAccessibleDepartmentIds($accessibleDepartmentIds));
+        $this->pathResolver->attachFilePaths($paginator->items(), $this->folderRepository);
+
+        return $paginator;
     }
 }

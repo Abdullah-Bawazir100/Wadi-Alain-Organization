@@ -4,9 +4,11 @@ namespace App\Modules\Archive\Application\Actions;
 
 use App\Models\File;
 use App\Models\User;
+use App\Modules\Archive\Application\Services\ArchivePathResolver;
 use App\Modules\Archive\Domain\Exceptions\FileNotFoundException;
 use App\Modules\Archive\Domain\Exceptions\UnauthorizedDepartmentFolderAccessException;
 use App\Modules\Archive\Domain\Repositories\FileRepositoryInterface;
+use App\Modules\Archive\Domain\Repositories\FolderRepositoryInterface;
 use App\Modules\Archive\Domain\Services\ArchiveFolderAccessGuard;
 
 class GetFileDetailsAction
@@ -14,6 +16,8 @@ class GetFileDetailsAction
     public function __construct(
         private readonly FileRepositoryInterface $fileRepository,
         private readonly ArchiveFolderAccessGuard $accessGuard = new ArchiveFolderAccessGuard,
+        private readonly ?FolderRepositoryInterface $folderRepository = null,
+        private readonly ArchivePathResolver $pathResolver = new ArchivePathResolver,
     ) {}
 
     /**
@@ -29,6 +33,10 @@ class GetFileDetailsAction
         }
 
         $this->accessGuard->assertCanAccessFile($actor, $file);
+
+        if ($this->folderRepository !== null) {
+            $this->pathResolver->attachFilePaths([$file], $this->folderRepository);
+        }
 
         return $file;
     }

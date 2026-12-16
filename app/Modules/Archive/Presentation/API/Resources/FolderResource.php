@@ -16,6 +16,7 @@ class FolderResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
+        $path = $this->getAttribute('path');
         $s3Path = $this->getAttribute('s3_path');
         $breadcrumbs = $this->getAttribute('breadcrumbs');
 
@@ -24,6 +25,7 @@ class FolderResource extends JsonResource
             'name' => $this->name,
             'parent_id' => $this->parent_id,
             'department_id' => $this->department_id,
+            'path' => $this->when(is_string($path) && $path !== '', $path),
             's3_path' => $this->when(is_string($s3Path) && $s3Path !== '', $s3Path),
             'department' => $this->whenLoaded('department', fn () => $this->department !== null ? [
                 'id' => $this->department->id,

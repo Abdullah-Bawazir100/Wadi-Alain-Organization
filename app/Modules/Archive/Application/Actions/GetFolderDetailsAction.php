@@ -33,7 +33,9 @@ class GetFolderDetailsAction
         $this->accessGuard->assertCanAccessFolder($actor, $folder);
 
         $breadcrumbs = $this->folderRepository->resolveAncestorChain($folder);
-        $s3Path = $this->cloudStorage->buildFolderS3Path(array_column($breadcrumbs, 'name'));
+        $names = array_column($breadcrumbs, 'name');
+        $s3Path = $this->cloudStorage->buildFolderS3Path($names);
+        $folder->setAttribute('path', implode('/', $names));
         $folder->setAttribute('s3_path', $s3Path);
         $folder->setAttribute('breadcrumbs', $breadcrumbs);
 
