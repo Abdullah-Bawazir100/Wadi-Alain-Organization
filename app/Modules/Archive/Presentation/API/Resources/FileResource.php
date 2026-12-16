@@ -23,6 +23,9 @@ class FileResource extends JsonResource
             : null;
 
         $sizeBytes = (int) $this->size;
+        $path = $this->getAttribute('path');
+        $folderPath = $this->getAttribute('folder_path');
+        $breadcrumbs = $this->getAttribute('breadcrumbs');
 
         return [
             'id' => $this->id,
@@ -37,6 +40,9 @@ class FileResource extends JsonResource
             'storage_key' => $this->storage_key,
             'thumbnail_key' => $this->thumbnail_key,
             'folder_id' => $this->folder_id,
+            'path' => $this->when(is_string($path) && $path !== '', $path),
+            'folder_path' => $this->when(is_string($folderPath) && $folderPath !== '', $folderPath),
+            'breadcrumbs' => $this->when(is_array($breadcrumbs), $breadcrumbs),
             'folder' => $this->whenLoaded('folder', fn () => $this->folder !== null ? [
                 'id' => $this->folder->id,
                 'name' => $this->folder->name,

@@ -1363,4 +1363,137 @@ class ArchiveApiTest extends TestCase
         $this->assertSame(0, $inspected['wadi-alain-archive/missing.pdf']['size']);
         $this->assertNull($inspected['wadi-alain-archive/missing.pdf']['mime_type']);
     }
+
+    public function test_folders_and_files_search_return_full_paths_and_breadcrumbs_with_department_scoping(): void
+    {
+        Storage::fake('s3');
+        config(['filesystems.archive_root_folder' => 'wadi-alain-archive']);
+
+        $superAdmin = $this->actingAsSuperAdmin();
+
+        $hrDept = Department::factory()->active()->create(['name' => 'الموارد البشرية']);
+        $financeDept = Department::factory()->active()->create(['name' => 'الشؤون المالية']);
+
+        $rootFolder = Folder::query()->create([
+            'name' => 'wadi-alain-archive',
+            'parent_id' => null,
+            'department_id' => null,
+            'created_by' => $superAdmin->id,
+        ]);
+
+        $hrMain = Folder::query()->create([
+            'name' => 'الموارد البشرية',
+            'parent_id' => $rootFolder->id,
+            'department_id' => $hrDept->id,
+            'created_by' => $superAdmin->id,
+        ]);
+        $hrContracts2026 = Folder::query()->create([
+            'name' => 'عقود 2026',
+            'parent_id' => $hrMain->id,
+            'department_id' => $hrDept->id,
+            'created_by' => $superAdmin->id,
+        ]);
+
+        $financeMain = Folder::query()->create([
+            'name' => 'الشؤون المالية',
+            'parent_id' => $rootFolder->id,
+            'department_id' => $financeDept->id,
+            'created_by' => $superAdmin->id,
+        ]);
+        $financeContracts2026 = Folder::query()->create([
+            'name' => 'عقود 2026',
+            'parent_id' => $financeMain->id,
+            'department_id' => $financeDept->id,
+            'created_by' => $superAdmin->id,
+        ]);
+
+        $generalTemplates = Folder::query()->create([
+            'name' => 'نماذج العقود',
+            'parent_id' => $rootFolder->id,
+            'department_id' => null,
+            'created_by' => $superAdmin->id,
+        ]);
+
+        $trashedFolder = Folder::query()->create([
+            'name' => 'عقود محذوفة',
+            'parent_id' => $generalTemplates->id,
+            'department_id' => null,
+            'created_by' => $superAdmin->id,
+        ]);
+        $trashedFolder->delete();
+
+        $hrContractFile = $this->presignAndConfirmFile($hrContracts2026->id, 'عقد توظيف.pdf');
+        $financeContractFile = $this->presignAndConfirmFile($financeContracts2026->id, 'عقد توريد مالي.pdf');
+        $generalGuideFile = $this->presignAndConfirmFile($generalTemplates->id, 'دليل العقود.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document');
+
+        $trashedFile = File::query()->create([
+            'original_name' => 'عقد محذوف.pdf',
+            'storage_key' => 'wadi-alain-archive/نماذج-العقود/عقد-محذوف.pdf',
+            'bucket' => 'test-bucket',
+            'mime_type' => 'application/pdf',
+            'extension' => 'pdf',
+            'status' => File::STATUS_UPLOADED,
+            'size' => 128,
+            'folder_id' => $generalTemplates->id,
+            'uploaded_by' => $superAdmin->id,
+        ]);
+        $trashedFile->delete();
+
+        // 1. Folder search finds matching nested folders across levels with distinct full paths & breadcrumbs
+        $foldersSearchRes = $this->getJson('/api/v1/archive/folders?search=2026')
+            ->assertOk()
+            ->assertJsonPath('meta.total', 2);
+
+        $pathsById = collect($foldersSearchRes->json('data'))->pluck('path', 'id')->all();
+        $this->assertSame('wadi-alain-archive/الموارد البشرية/عقود 2026', $pathsById[$hrContracts2026->id] ?? null);
+        $this->assertSame('wadi-alain-archive/الشؤون المالية/عقود 2026', $pathsById[$financeContracts2026->id] ?? null);
+        $this->assertCount(3, $foldersSearchRes->json('data.0.breadcrumbs'));
+
+        // Soft-deleted folder is excluded from folder search
+        $trashedSearchIds = collect($this->getJson('/api/v1/archive/folders?search=محذوفة')->assertOk()->json('data'))->pluck('id')->all();
+        $this->assertNotContains($trashedFolder->id, $trashedSearchIds);
+
+        // 2. Super Admin file search finds matching files across all departments with full path & breadcrumbs
+        $adminFilesRes = $this->getJson('/api/v1/archive/files?search=عقد')
+            ->assertOk()
+            ->assertJsonPath('meta.total', 2);
+
+        $adminFiles = collect($adminFilesRes->json('data'));
+        $financeItem = $adminFiles->firstWhere('id', (int) $financeContractFile['id']);
+        $this->assertNotNull($financeItem);
+        $this->assertSame('wadi-alain-archive/الشؤون المالية/عقود 2026/عقد توريد مالي.pdf', $financeItem['path']);
+        $this->assertSame('wadi-alain-archive/الشؤون المالية/عقود 2026', $financeItem['folder_path']);
+        $this->assertCount(3, $financeItem['breadcrumbs']);
+
+        // 3. Regular HR employee: files search is scoped to General + HR only; folder directory keeps existing visibility with paths
+        $hrEmployee = User::withoutEvents(
+            fn () => User::factory()->active()->forDepartment($hrDept)->create(['must_change_password' => false])
+        );
+        $hrEmployee->givePermissionTo(SystemPermission::ARCHIVE_VIEW->value);
+        Sanctum::actingAs($hrEmployee, ['*']);
+
+        $hrFilesRes = $this->getJson('/api/v1/archive/files?search=عقد')
+            ->assertOk()
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0.id', (int) $hrContractFile['id'])
+            ->assertJsonPath('data.0.path', 'wadi-alain-archive/الموارد البشرية/عقود 2026/عقد توظيف.pdf')
+            ->assertJsonPath('data.0.folder_path', 'wadi-alain-archive/الموارد البشرية/عقود 2026')
+            ->assertJsonCount(3, 'data.0.breadcrumbs');
+
+        $hrGeneralFileRes = $this->getJson('/api/v1/archive/files?search=دليل')
+            ->assertOk()
+            ->assertJsonPath('data.0.id', (int) $generalGuideFile['id'])
+            ->assertJsonPath('data.0.path', 'wadi-alain-archive/نماذج العقود/دليل العقود.docx')
+            ->assertJsonCount(2, 'data.0.breadcrumbs');
+
+        $this->assertNotContains((int) $financeContractFile['id'], collect($hrFilesRes->json('data'))->pluck('id')->all());
+        $this->assertNotContains($trashedFile->id, collect($hrGeneralFileRes->json('data'))->pluck('id')->all());
+
+        // Single file details also include path, folder_path, and breadcrumbs
+        $this->getJson('/api/v1/archive/files/'.(int) $hrContractFile['id'])
+            ->assertOk()
+            ->assertJsonPath('data.path', 'wadi-alain-archive/الموارد البشرية/عقود 2026/عقد توظيف.pdf')
+            ->assertJsonPath('data.folder_path', 'wadi-alain-archive/الموارد البشرية/عقود 2026')
+            ->assertJsonCount(3, 'data.breadcrumbs');
+    }
 }

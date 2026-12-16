@@ -9,6 +9,8 @@ use App\Models\User;
 use App\Modules\Archive\Application\Actions\ConfirmPresignedUploadsAction;
 use App\Modules\Archive\Application\Actions\CreateFolderAction;
 use App\Modules\Archive\Application\Actions\GeneratePresignedUploadUrlsAction;
+use App\Modules\Archive\Application\Actions\ListFilesAction;
+use App\Modules\Archive\Application\Actions\ListFoldersAction;
 use App\Modules\Archive\Application\Actions\MoveFilesAction;
 use App\Modules\Archive\Application\Actions\MoveFolderAction;
 use App\Modules\Archive\Application\Actions\UpdateFileAction;
@@ -16,6 +18,8 @@ use App\Modules\Archive\Application\Actions\UpdateFolderAction;
 use App\Modules\Archive\Application\DTOs\ConfirmArchiveFileItemDTO;
 use App\Modules\Archive\Application\DTOs\ConfirmArchiveUploadsDTO;
 use App\Modules\Archive\Application\DTOs\CreateFolderDTO;
+use App\Modules\Archive\Application\DTOs\FileFilterDTO;
+use App\Modules\Archive\Application\DTOs\FolderFilterDTO;
 use App\Modules\Archive\Application\DTOs\MoveFilesDTO;
 use App\Modules\Archive\Application\DTOs\MoveFolderDTO;
 use App\Modules\Archive\Application\DTOs\PresignArchiveFileItemDTO;
@@ -39,6 +43,7 @@ use App\Modules\Identity\Domain\Enums\SystemRole;
 use App\Shared\ActivityLog\Contracts\ActivityLoggerInterface;
 use App\Shared\ActivityLog\DTOs\RecordActivityDTO;
 use App\Shared\Cache\Contracts\ResponseCacheInvalidatorInterface;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Mockery;
 use Mockery\Adapter\Phpunit\MockeryPHPUnitIntegration;
 use PHPUnit\Framework\TestCase;
@@ -927,5 +932,92 @@ class ArchiveActionsAndJobTest extends TestCase
         $this->assertNull($confirmed[0]->thumbnail_key);
         $this->assertSame('application/pdf', $confirmed[1]->mime_type);
         $this->assertSame(8192, $confirmed[1]->size);
+    }
+
+    public function test_list_folders_and_list_files_actions_enrich_full_paths_and_breadcrumbs(): void
+    {
+        $actor = $this->departmentMember(5, [3]);
+
+        $root = new Folder;
+        $root->forceFill(['id' => 1, 'name' => 'wadi-alain-archive', 'parent_id' => null, 'department_id' => null]);
+
+        $deptMain = new Folder;
+        $deptMain->forceFill(['id' => 2, 'name' => 'الموارد البشرية', 'parent_id' => 1, 'department_id' => 3]);
+
+        $subFolder = new Folder;
+        $subFolder->forceFill(['id' => 9, 'name' => 'عقود 2026', 'parent_id' => 2, 'department_id' => 3]);
+
+        $file = new File;
+        $file->forceFill([
+            'id' => 44,
+            'original_name' => 'contract.pdf',
+            'folder_id' => 9,
+        ]);
+
+        $folderPaginator = new LengthAwarePaginator([$subFolder], 1, 15);
+        $filePaginator = new LengthAwarePaginator([$file], 1, 15);
+
+        $folderRepo = Mockery::mock(FolderRepositoryInterface::class);
+        $fileRepo = Mockery::mock(FileRepositoryInterface::class);
+        $cloudStorage = Mockery::mock(ArchiveCloudStorageInterface::class);
+
+        $cloudStorage->shouldReceive('rootFolder')->once()->andReturn('wadi-alain-archive');
+        $folderRepo->shouldReceive('findRootFolder')->once()->with('wadi-alain-archive')->andReturn($root);
+        $folderRepo->shouldReceive('paginate')
+            ->once()
+            ->with(Mockery::on(static fn (FolderFilterDTO $f): bool => $f->search === 'عقود'
+                && $f->allLevels === true
+                && $f->excludeFolderId === 1))
+            ->andReturn($folderPaginator);
+
+        $parentChain = [
+            ['id' => 1, 'name' => 'wadi-alain-archive'],
+            ['id' => 2, 'name' => 'الموارد البشرية'],
+        ];
+        $folderRepo->shouldReceive('resolveAncestorChainsByIds')
+            ->once()
+            ->with([2])
+            ->andReturn([2 => $parentChain]);
+
+        $cloudStorage->shouldReceive('buildFolderS3Path')
+            ->once()
+            ->with(['wadi-alain-archive', 'الموارد البشرية', 'عقود 2026'])
+            ->andReturn('wadi-alain-archive/الموارد-البشرية/عقود-2026');
+
+        $listFolders = new ListFoldersAction($folderRepo, $cloudStorage);
+        $foldersResult = $listFolders->execute(FolderFilterDTO::fromArray(['search' => 'عقود']), $actor);
+
+        $this->assertSame('wadi-alain-archive/الموارد البشرية/عقود 2026', $subFolder->getAttribute('path'));
+        $this->assertSame('wadi-alain-archive/الموارد-البشرية/عقود-2026', $subFolder->getAttribute('s3_path'));
+        $this->assertSame([
+            ['id' => 1, 'name' => 'wadi-alain-archive'],
+            ['id' => 2, 'name' => 'الموارد البشرية'],
+            ['id' => 9, 'name' => 'عقود 2026'],
+        ], $subFolder->getAttribute('breadcrumbs'));
+        $this->assertSame(1, $foldersResult['paginator']->total());
+
+        $fileRepo->shouldReceive('paginate')
+            ->once()
+            ->with(Mockery::on(static fn (FileFilterDTO $f): bool => $f->search === 'contract'
+                && $f->accessibleDepartmentIds === [3]))
+            ->andReturn($filePaginator);
+
+        $fileFolderChain = [
+            ['id' => 1, 'name' => 'wadi-alain-archive'],
+            ['id' => 2, 'name' => 'الموارد البشرية'],
+            ['id' => 9, 'name' => 'عقود 2026'],
+        ];
+        $folderRepo->shouldReceive('resolveAncestorChainsByIds')
+            ->once()
+            ->with([9])
+            ->andReturn([9 => $fileFolderChain]);
+
+        $listFiles = new ListFilesAction($fileRepo, $folderRepo);
+        $filesResult = $listFiles->execute(FileFilterDTO::fromArray(['search' => 'contract']), $actor);
+
+        $this->assertSame('wadi-alain-archive/الموارد البشرية/عقود 2026/contract.pdf', $file->getAttribute('path'));
+        $this->assertSame('wadi-alain-archive/الموارد البشرية/عقود 2026', $file->getAttribute('folder_path'));
+        $this->assertSame($fileFolderChain, $file->getAttribute('breadcrumbs'));
+        $this->assertSame(1, $filesResult->total());
     }
 }

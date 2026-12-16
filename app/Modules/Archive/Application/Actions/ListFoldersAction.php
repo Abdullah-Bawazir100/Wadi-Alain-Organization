@@ -5,6 +5,7 @@ namespace App\Modules\Archive\Application\Actions;
 use App\Models\Folder;
 use App\Models\User;
 use App\Modules\Archive\Application\DTOs\FolderFilterDTO;
+use App\Modules\Archive\Application\Services\ArchivePathResolver;
 use App\Modules\Archive\Domain\Contracts\ArchiveCloudStorageInterface;
 use App\Modules\Archive\Domain\Exceptions\FolderNotFoundException;
 use App\Modules\Archive\Domain\Exceptions\UnauthorizedDepartmentFolderAccessException;
@@ -18,6 +19,7 @@ class ListFoldersAction
         private readonly FolderRepositoryInterface $folderRepository,
         private readonly ArchiveCloudStorageInterface $cloudStorage,
         private readonly ArchiveFolderAccessGuard $accessGuard = new ArchiveFolderAccessGuard,
+        private readonly ArchivePathResolver $pathResolver = new ArchivePathResolver,
     ) {}
 
     /**
@@ -64,8 +66,11 @@ class ListFoldersAction
                 excludeFolderId: $filter->hasParentFilter ? null : (int) $rootFolder->id,
             );
 
+        $paginator = $this->folderRepository->paginate($effectiveFilter);
+        $this->pathResolver->attachFolderPaths($paginator->items(), $this->folderRepository, $this->cloudStorage);
+
         return [
-            'paginator' => $this->folderRepository->paginate($effectiveFilter),
+            'paginator' => $paginator,
             'rootFolder' => $rootFolder,
         ];
     }

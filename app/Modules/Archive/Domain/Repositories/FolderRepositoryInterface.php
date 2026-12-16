@@ -39,6 +39,14 @@ interface FolderRepositoryInterface
     public function resolveAncestorChain(Folder $folder): array;
 
     /**
+     * Batch-resolve ordered breadcrumbs for each requested folder ID without N+1 queries.
+     *
+     * @param  list<int>  $folderIds
+     * @return array<int, list<array{id: int, name: string}>>
+     */
+    public function resolveAncestorChainsByIds(array $folderIds): array;
+
+    /**
      * Collect the IDs of the given folder and all its nested descendant folders.
      *
      * @return list<int>
