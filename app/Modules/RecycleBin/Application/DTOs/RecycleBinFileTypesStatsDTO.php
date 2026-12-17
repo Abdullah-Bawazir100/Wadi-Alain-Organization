@@ -2,6 +2,8 @@
 
 namespace App\Modules\RecycleBin\Application\DTOs;
 
+use App\Shared\Support\ByteFormatter;
+
 final readonly class RecycleBinFileTypesStatsDTO
 {
     public function __construct(
@@ -42,7 +44,7 @@ final readonly class RecycleBinFileTypesStatsDTO
             'label' => $label,
             'count' => $count,
             'size_bytes' => $sizeBytes,
-            'size_human' => RecycleBinStatsDTO::formatBytes($sizeBytes),
+            'size_human' => ByteFormatter::format($sizeBytes),
         ];
     }
 }

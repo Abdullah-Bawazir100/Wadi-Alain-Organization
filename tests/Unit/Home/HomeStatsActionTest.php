@@ -111,7 +111,7 @@ class HomeStatsActionTest extends TestCase
             archivedFilesCount: 148,
             foldersCount: 27,
             activeDepartmentsCount: 6,
-            activeUsersCount: 34,
+            usersCount: 34,
             filesInArchive: $filesInArchive,
             activitylogWeeklyStats: $weeklyStats,
             usersComparing: $usersComparing,
@@ -287,7 +287,7 @@ class HomeStatsActionTest extends TestCase
             archivedFilesCount: 10,
             foldersCount: 4,
             activeDepartmentsCount: 3,
-            activeUsersCount: 8,
+            usersCount: 8,
             filesInArchive: new HomeArchiveFilesStatsDTO(totalFiles: 10, files: 5, images: 3, otherFiles: 2),
         );
 

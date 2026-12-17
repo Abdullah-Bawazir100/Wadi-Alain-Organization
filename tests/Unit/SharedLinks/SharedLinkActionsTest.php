@@ -146,6 +146,7 @@ class SharedLinkActionsTest extends TestCase
         $tokenGenerator = Mockery::mock(ShareTokenGeneratorInterface::class);
         $tokenGenerator->shouldReceive('generatePlainToken')->once()->andReturn(str_repeat('c', 64));
         $tokenGenerator->shouldReceive('hashToken')->once()->andReturn(str_repeat('d', 64));
+        $tokenGenerator->shouldReceive('encryptToken')->once()->with(str_repeat('c', 64))->andReturn('encrypted-token');
         $tokenGenerator->shouldReceive('buildPublicUrl')->once()->with(str_repeat('c', 64))->andReturn('https://archive.institution.test/share/'.str_repeat('c', 64));
 
         $logger = Mockery::mock(ActivityLoggerInterface::class);

@@ -3,6 +3,8 @@
 namespace App\Modules\SharedLinks\Infrastructure\Security;
 
 use App\Modules\SharedLinks\Domain\Contracts\ShareTokenGeneratorInterface;
+use Illuminate\Support\Facades\Crypt;
+use Throwable;
 
 class CryptoShareTokenGenerator implements ShareTokenGeneratorInterface
 {
@@ -14,6 +16,24 @@ class CryptoShareTokenGenerator implements ShareTokenGeneratorInterface
     public function hashToken(string $plainToken): string
     {
         return hash('sha256', trim($plainToken));
+    }
+
+    public function encryptToken(string $plainToken): string
+    {
+        return Crypt::encryptString($plainToken);
+    }
+
+    public function decryptToken(string $encryptedToken): ?string
+    {
+        if (trim($encryptedToken) === '') {
+            return null;
+        }
+
+        try {
+            return Crypt::decryptString($encryptedToken);
+        } catch (Throwable) {
+            return null;
+        }
     }
 
     public function buildPublicUrl(string $plainToken): string

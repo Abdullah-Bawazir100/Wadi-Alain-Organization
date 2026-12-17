@@ -15,7 +15,7 @@ Route::get('users/{user}/image', [UserController::class, 'image'])
     ->name('users.image');
 
 Route::get('users/{user}/attachments/{attachment}/file', [UserAttachmentController::class, 'file'])
-    ->middleware('signed:download')
+    ->middleware('signed:relative,download')
     ->whereNumber(['user', 'attachment'])
     ->name('users.attachments.file');
 

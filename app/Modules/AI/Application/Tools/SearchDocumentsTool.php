@@ -120,7 +120,7 @@ class SearchDocumentsTool extends AbstractReadOnlyTool
                             'created_at' => $file->created_at?->toISOString(),
                         ])->values()->all();
                     } elseif ($source === 'archive') {
-                        return json_decode($this->permissionDenied(SystemPermission::ARCHIVE_VIEW), true);
+                        return $this->permissionDeniedPayload(SystemPermission::ARCHIVE_VIEW);
                     }
                 }
 
@@ -137,7 +137,7 @@ class SearchDocumentsTool extends AbstractReadOnlyTool
                             'created_at' => $attachment->created_at?->toISOString(),
                         ])->values()->all();
                     } elseif ($source === 'user_attachments') {
-                        return json_decode($this->permissionDenied(SystemPermission::USER_ATTACHMENTS_VIEW), true);
+                        return $this->permissionDeniedPayload(SystemPermission::USER_ATTACHMENTS_VIEW);
                     }
                 }
 
@@ -159,7 +159,7 @@ class SearchDocumentsTool extends AbstractReadOnlyTool
     private function inspectSpecificFile(User $actor, int $fileId, bool $readContent): array
     {
         if (! $this->hasPermission($actor, SystemPermission::ARCHIVE_VIEW)) {
-            return json_decode($this->permissionDenied(SystemPermission::ARCHIVE_VIEW), true);
+            return $this->permissionDeniedPayload(SystemPermission::ARCHIVE_VIEW);
         }
 
         $file = $this->getFileDetailsAction->execute($fileId, $actor);

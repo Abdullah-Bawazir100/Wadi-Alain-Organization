@@ -74,7 +74,7 @@ class HomeStatsRepositoryImplementation implements HomeStatsRepositoryInterface
             archivedFilesCount: $filesInArchive->totalFiles,
             foldersCount: $foldersCount,
             activeDepartmentsCount: $departmentsStats['active_count'],
-            activeUsersCount: $usersStats['total'],
+            usersCount: $usersStats['total'],
             filesInArchive: $filesInArchive,
             activitylogWeeklyStats: $activitylogWeeklyStats,
             usersComparing: $usersStats['comparing'],

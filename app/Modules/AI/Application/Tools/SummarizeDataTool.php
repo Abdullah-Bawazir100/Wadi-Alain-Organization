@@ -154,7 +154,7 @@ class SummarizeDataTool extends AbstractReadOnlyTool
     private function summarizeDepartments(User $actor): array
     {
         if (! $this->hasPermission($actor, SystemPermission::DEPARTMENTS_VIEW_STATS)) {
-            return json_decode($this->permissionDenied(SystemPermission::DEPARTMENTS_VIEW_STATS), true);
+            return $this->permissionDeniedPayload(SystemPermission::DEPARTMENTS_VIEW_STATS);
         }
 
         $stats = $this->getDepartmentStatsAction->execute();
@@ -182,7 +182,7 @@ class SummarizeDataTool extends AbstractReadOnlyTool
     private function summarizeRecentActivity(User $actor, string $period): array
     {
         if (! $this->hasPermission($actor, SystemPermission::ACTIVITY_LOGS_VIEW)) {
-            return json_decode($this->permissionDenied(SystemPermission::ACTIVITY_LOGS_VIEW), true);
+            return $this->permissionDeniedPayload(SystemPermission::ACTIVITY_LOGS_VIEW);
         }
 
         $logs = $this->getActivityLogsAction->execute(ActivityLogFilterDTO::fromArray([
@@ -211,7 +211,7 @@ class SummarizeDataTool extends AbstractReadOnlyTool
     private function summarizeArchive(User $actor): array
     {
         if (! $this->hasPermission($actor, SystemPermission::ARCHIVE_VIEW)) {
-            return json_decode($this->permissionDenied(SystemPermission::ARCHIVE_VIEW), true);
+            return $this->permissionDeniedPayload(SystemPermission::ARCHIVE_VIEW);
         }
 
         $recentFiles = $this->listFilesAction->execute(FileFilterDTO::fromArray(['per_page' => 10]), $actor);
@@ -236,7 +236,7 @@ class SummarizeDataTool extends AbstractReadOnlyTool
     private function summarizeSecuritySettings(User $actor): array
     {
         if (! $this->hasPermission($actor, SystemPermission::SETTINGS_VIEW)) {
-            return json_decode($this->permissionDenied(SystemPermission::SETTINGS_VIEW), true);
+            return $this->permissionDeniedPayload(SystemPermission::SETTINGS_VIEW);
         }
 
         $settings = $this->getSystemSettingsAction->execute();

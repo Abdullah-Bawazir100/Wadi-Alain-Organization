@@ -175,7 +175,7 @@ class HomeStatsApiTest extends TestCase
                     'id' => $activeDeptA->id,
                     'name' => 'قسم التعليم',
                     'is_active' => true,
-                    'users_count' => 1,
+                    'users_count' => 2,
                     'files_count' => 2,
                 ],
                 [

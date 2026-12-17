@@ -7,6 +7,7 @@ use App\Modules\Identity\Domain\Enums\SystemPermission;
 use App\Modules\Identity\Domain\Enums\SystemRole;
 use Database\Seeders\RolesAndPermissionsSeeder;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
+use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
 use Spatie\Permission\Models\Role;
@@ -18,6 +19,13 @@ abstract class TestCase extends BaseTestCase
         parent::setUp();
 
         Storage::fake('s3');
+    }
+
+    protected function tearDown(): void
+    {
+        Paginator::currentPathResolver(static fn (): string => '/');
+
+        parent::tearDown();
     }
 
     protected function actingAsSuperAdmin(?User $user = null): User
