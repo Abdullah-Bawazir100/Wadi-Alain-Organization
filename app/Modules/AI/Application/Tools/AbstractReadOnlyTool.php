@@ -89,13 +89,21 @@ abstract class AbstractReadOnlyTool implements Tool
         }
     }
 
-    protected function permissionDenied(SystemPermission $permission): string
+    /**
+     * @return array{ok: false, error: string, required_permission: string}
+     */
+    protected function permissionDeniedPayload(SystemPermission $permission): array
     {
-        return $this->encodeJson([
+        return [
             'ok' => false,
             'error' => 'ليس لديك الصلاحية المطلوبة للوصول إلى هذه البيانات.',
             'required_permission' => $permission->value,
-        ]);
+        ];
+    }
+
+    protected function permissionDenied(SystemPermission $permission): string
+    {
+        return $this->encodeJson($this->permissionDeniedPayload($permission));
     }
 
     /**

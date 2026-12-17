@@ -70,52 +70,44 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        RateLimiter::for('api', static function (Request $request): Limit {
-            $maxAttempts = max(1, (int) env('API_RATE_LIMIT_PER_MINUTE', 120));
+        $perUserOrIp = static function (string $configKey, int $default, int $min = 1): \Closure {
+            return static function (Request $request) use ($configKey, $default, $min): Limit {
+                $maxAttempts = max($min, (int) config($configKey, $default));
 
-            return Limit::perMinute($maxAttempts)->by((string) ($request->user()?->id ?? $request->ip()));
-        });
+                return Limit::perMinute($maxAttempts)->by((string) ($request->user()?->id ?? $request->ip()));
+            };
+        };
 
-        RateLimiter::for('auth-password', static function (Request $request): Limit {
-            $maxAttempts = max(1, (int) env('AUTH_PASSWORD_RATE_LIMIT_PER_MINUTE', 10));
+        $perShareTokenAndIp = static function (string $configKey, int $default, int $min = 1): \Closure {
+            return static function (Request $request) use ($configKey, $default, $min): Limit {
+                $maxAttempts = max($min, (int) config($configKey, $default));
+                $token = (string) $request->route('token', '');
+                $tokenFingerprint = $token !== '' ? hash('sha256', $token) : 'unknown';
 
-            return Limit::perMinute($maxAttempts)->by((string) ($request->user()?->id ?? $request->ip()));
-        });
+                return Limit::perMinute($maxAttempts)->by("{$tokenFingerprint}|{$request->ip()}");
+            };
+        };
+
+        RateLimiter::for('api', $perUserOrIp('rate_limits.api', 120));
+        RateLimiter::for('auth-password', $perUserOrIp('rate_limits.auth_password', 10));
+        RateLimiter::for('uploads', $perUserOrIp('rate_limits.uploads', 30));
+        RateLimiter::for('ai-chat', $perUserOrIp('ai.assistant.rate_limit_per_minute', 20));
 
         RateLimiter::for('auth-otp', static function (Request $request): Limit {
-            $maxAttempts = max(1, (int) env('AUTH_OTP_RATE_LIMIT_PER_MINUTE', 10));
+            $maxAttempts = max(1, (int) config('rate_limits.auth_otp', 10));
             $email = strtolower(trim((string) $request->input('email', '')));
             $identifier = $email !== '' ? "{$email}|{$request->ip()}" : (string) $request->ip();
 
             return Limit::perMinute($maxAttempts)->by($identifier);
         });
 
-        RateLimiter::for('uploads', static function (Request $request): Limit {
-            $maxAttempts = max(1, (int) env('UPLOAD_RATE_LIMIT_PER_MINUTE', 30));
-
-            return Limit::perMinute($maxAttempts)->by((string) ($request->user()?->id ?? $request->ip()));
-        });
-
         RateLimiter::for('public-shares', static function (Request $request): Limit {
-            $maxAttempts = max(1, (int) env('PUBLIC_SHARE_RATE_LIMIT_PER_MINUTE', 60));
+            $maxAttempts = max(1, (int) config('rate_limits.public_shares', 60));
 
             return Limit::perMinute($maxAttempts)->by((string) $request->ip());
         });
 
-        RateLimiter::for('public-share-password', static function (Request $request): Limit {
-            $maxAttempts = max(1, (int) env('PUBLIC_SHARE_PASSWORD_RATE_LIMIT_PER_MINUTE', 5));
-            $token = (string) $request->route('token', '');
-            $tokenFingerprint = $token !== '' ? hash('sha256', $token) : 'unknown';
-
-            return Limit::perMinute($maxAttempts)->by("{$tokenFingerprint}|{$request->ip()}");
-        });
-
-        RateLimiter::for('public-share-live', static function (Request $request): Limit {
-            $maxAttempts = max(60, (int) env('PUBLIC_SHARE_LIVE_RATE_LIMIT_PER_MINUTE', 180));
-            $token = (string) $request->route('token', '');
-            $tokenFingerprint = $token !== '' ? hash('sha256', $token) : 'unknown';
-
-            return Limit::perMinute($maxAttempts)->by("{$tokenFingerprint}|{$request->ip()}");
-        });
+        RateLimiter::for('public-share-password', $perShareTokenAndIp('rate_limits.public_share_password', 5));
+        RateLimiter::for('public-share-live', $perShareTokenAndIp('rate_limits.public_share_live', 180, 60));
     }
 }

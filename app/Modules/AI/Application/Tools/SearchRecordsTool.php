@@ -155,7 +155,7 @@ class SearchRecordsTool extends AbstractReadOnlyTool
     private function searchUsers(User $actor, Request $request, ?string $search, int $perPage): array
     {
         if (! $this->hasPermission($actor, SystemPermission::USERS_VIEW)) {
-            return json_decode($this->permissionDenied(SystemPermission::USERS_VIEW), true);
+            return $this->permissionDeniedPayload(SystemPermission::USERS_VIEW);
         }
 
         $status = in_array($request['status'] ?? null, ['all', 'active', 'inactive'], true)
@@ -197,7 +197,7 @@ class SearchRecordsTool extends AbstractReadOnlyTool
     private function searchDepartments(User $actor, Request $request, ?string $search, int $perPage): array
     {
         if (! $this->hasPermission($actor, SystemPermission::DEPARTMENTS_VIEW)) {
-            return json_decode($this->permissionDenied(SystemPermission::DEPARTMENTS_VIEW), true);
+            return $this->permissionDeniedPayload(SystemPermission::DEPARTMENTS_VIEW);
         }
 
         $status = in_array($request['status'] ?? null, ['all', 'active', 'inactive'], true)
@@ -229,7 +229,7 @@ class SearchRecordsTool extends AbstractReadOnlyTool
     private function searchRoles(User $actor, ?string $search, int $perPage): array
     {
         if (! $this->hasPermission($actor, SystemPermission::ROLES_VIEW)) {
-            return json_decode($this->permissionDenied(SystemPermission::ROLES_VIEW), true);
+            return $this->permissionDeniedPayload(SystemPermission::ROLES_VIEW);
         }
 
         $paginator = $this->getRolesAction->execute(RoleFilterDTO::fromArray([
@@ -259,7 +259,7 @@ class SearchRecordsTool extends AbstractReadOnlyTool
     private function searchActivityLogs(User $actor, Request $request, ?string $search, int $perPage): array
     {
         if (! $this->hasPermission($actor, SystemPermission::ACTIVITY_LOGS_VIEW)) {
-            return json_decode($this->permissionDenied(SystemPermission::ACTIVITY_LOGS_VIEW), true);
+            return $this->permissionDeniedPayload(SystemPermission::ACTIVITY_LOGS_VIEW);
         }
 
         $paginator = $this->getActivityLogsAction->execute(ActivityLogFilterDTO::fromArray([
@@ -294,7 +294,7 @@ class SearchRecordsTool extends AbstractReadOnlyTool
     private function searchUserAttachments(User $actor, Request $request, ?string $search, int $perPage): array
     {
         if (! $this->hasPermission($actor, SystemPermission::USER_ATTACHMENTS_VIEW)) {
-            return json_decode($this->permissionDenied(SystemPermission::USER_ATTACHMENTS_VIEW), true);
+            return $this->permissionDeniedPayload(SystemPermission::USER_ATTACHMENTS_VIEW);
         }
 
         $userId = isset($request['user_id']) ? (int) $request['user_id'] : null;
@@ -320,7 +320,7 @@ class SearchRecordsTool extends AbstractReadOnlyTool
     private function searchArchiveFolders(User $actor, Request $request, ?string $search, int $perPage): array
     {
         if (! $this->hasPermission($actor, SystemPermission::ARCHIVE_VIEW)) {
-            return json_decode($this->permissionDenied(SystemPermission::ARCHIVE_VIEW), true);
+            return $this->permissionDeniedPayload(SystemPermission::ARCHIVE_VIEW);
         }
 
         $filterInput = [
@@ -369,7 +369,7 @@ class SearchRecordsTool extends AbstractReadOnlyTool
     private function searchArchiveFiles(User $actor, Request $request, ?string $search, int $perPage): array
     {
         if (! $this->hasPermission($actor, SystemPermission::ARCHIVE_VIEW)) {
-            return json_decode($this->permissionDenied(SystemPermission::ARCHIVE_VIEW), true);
+            return $this->permissionDeniedPayload(SystemPermission::ARCHIVE_VIEW);
         }
 
         $status = in_array($request['status'] ?? null, [File::STATUS_PENDING, File::STATUS_UPLOADING, File::STATUS_UPLOADED, File::STATUS_FAILED], true)

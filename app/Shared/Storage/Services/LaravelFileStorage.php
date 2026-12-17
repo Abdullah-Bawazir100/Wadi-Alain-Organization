@@ -23,10 +23,16 @@ class LaravelFileStorage implements FileStorageInterface
             ? Str::uuid()->toString().'.'.$extension
             : Str::uuid()->toString();
 
+        $mimeType = $file->getMimeType();
+        $options = is_string($mimeType) && $mimeType !== '' && $mimeType !== 'application/octet-stream'
+            ? ['ContentType' => $mimeType]
+            : [];
+
         $storedPath = $this->filesystem()->putFileAs(
             trim($directory, '/'),
             $file,
-            $fileName
+            $fileName,
+            $options
         );
 
         if (! is_string($storedPath) || $storedPath === '') {
@@ -58,7 +64,9 @@ class LaravelFileStorage implements FileStorageInterface
             return $this->filesystem()->download($path, $resolvedName);
         }
 
-        return $this->filesystem()->response($path, $resolvedName);
+        return $this->filesystem()->response($path, $resolvedName, [
+            'Cache-Control' => 'private, max-age=86400',
+        ]);
     }
 
     private function filesystem(): FilesystemAdapter

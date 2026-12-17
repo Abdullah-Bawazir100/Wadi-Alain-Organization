@@ -2,9 +2,9 @@
 
 namespace App\Modules\Users\Presentation\API\Resources;
 
+use App\Shared\Support\PublicEndpointUrl;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
-use Illuminate\Support\Facades\URL;
 
 class UserAttachmentResource extends JsonResource
 {
@@ -25,7 +25,7 @@ class UserAttachmentResource extends JsonResource
                 'id' => $this->uploader->id,
                 'name' => $this->uploader->name,
             ] : null),
-            'file_url' => URL::signedRoute('users.attachments.file', [
+            'file_url' => PublicEndpointUrl::signedRoute($request, 'users.attachments.file', [
                 'user' => $this->user_id,
                 'attachment' => $this->id,
             ]),

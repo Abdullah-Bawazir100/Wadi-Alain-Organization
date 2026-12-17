@@ -9,6 +9,7 @@ use App\Modules\Identity\Domain\Enums\SystemPermission;
 use App\Modules\Identity\Domain\Repositories\RoleRepositoryInterface;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Spatie\Permission\Models\Permission;
@@ -124,12 +125,7 @@ class RoleRepositoryImplementation implements RoleRepositoryInterface
 
     public function countUsers(Role $role): int
     {
-        $table = (string) config('permission.table_names.model_has_roles', 'model_has_roles');
-        $pivotRole = (string) (config('permission.column_names.role_pivot_key') ?: 'role_id');
-
-        return DB::table($table)
-            ->where($pivotRole, $role->id)
-            ->count();
+        return $this->modelHasRolesQuery([$role->id])->count();
     }
 
     public function delete(Role $role): void
@@ -140,12 +136,7 @@ class RoleRepositoryImplementation implements RoleRepositoryInterface
     public function deleteWithUsers(Role $role): int
     {
         return DB::transaction(function () use ($role): int {
-            $table = (string) config('permission.table_names.model_has_roles', 'model_has_roles');
-            $pivotRole = (string) (config('permission.column_names.role_pivot_key') ?: 'role_id');
-
-            $detachedCount = DB::table($table)
-                ->where($pivotRole, $role->id)
-                ->delete();
+            $detachedCount = $this->modelHasRolesQuery([$role->id])->delete();
 
             $role->delete();
 
@@ -334,19 +325,36 @@ class RoleRepositoryImplementation implements RoleRepositoryInterface
      */
     private function deleteOrphanCustomRoles(array $roleIds): void
     {
+        if ($roleIds === []) {
+            return;
+        }
+
+        $pivotRole = (string) (config('permission.column_names.role_pivot_key') ?: 'role_id');
+        $assignedIds = $this->modelHasRolesQuery($roleIds)
+            ->distinct()
+            ->pluck($pivotRole)
+            ->map(static fn (mixed $id): int => (int) $id)
+            ->all();
+
+        $orphanIds = array_values(array_diff($roleIds, $assignedIds));
+
+        if ($orphanIds !== []) {
+            Role::query()
+                ->whereIn('id', $orphanIds)
+                ->where('is_template', false)
+                ->where('is_system', false)
+                ->delete();
+        }
+    }
+
+    /**
+     * @param  list<int>  $roleIds
+     */
+    private function modelHasRolesQuery(array $roleIds): QueryBuilder
+    {
         $table = (string) config('permission.table_names.model_has_roles', 'model_has_roles');
         $pivotRole = (string) (config('permission.column_names.role_pivot_key') ?: 'role_id');
 
-        foreach ($roleIds as $roleId) {
-            $stillAssigned = DB::table($table)->where($pivotRole, $roleId)->exists();
-
-            if (! $stillAssigned) {
-                Role::query()
-                    ->where('id', $roleId)
-                    ->where('is_template', false)
-                    ->where('is_system', false)
-                    ->delete();
-            }
-        }
+        return DB::table($table)->whereIn($pivotRole, $roleIds);
     }
 }

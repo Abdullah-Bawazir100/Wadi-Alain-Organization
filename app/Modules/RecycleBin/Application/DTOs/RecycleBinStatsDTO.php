@@ -2,6 +2,8 @@
 
 namespace App\Modules\RecycleBin\Application\DTOs;
 
+use App\Shared\Support\ByteFormatter;
+
 final readonly class RecycleBinStatsDTO
 {
     /**
@@ -49,29 +51,12 @@ final readonly class RecycleBinStatsDTO
             'deleted_files_count' => $this->deletedFilesCount,
             'total_deleted_count' => $this->totalDeletedCount,
             'reclaimable_size_bytes' => $this->reclaimableSizeBytes,
-            'reclaimable_size_human' => self::formatBytes($this->reclaimableSizeBytes),
+            'reclaimable_size_human' => ByteFormatter::format($this->reclaimableSizeBytes),
             'file_types' => $this->fileTypes->toArray(),
             'by_department' => array_map(
                 static fn (RecycleBinDepartmentStatsDTO $department): array => $department->toArray(),
                 $this->byDepartment,
             ),
         ];
-    }
-
-    public static function formatBytes(int $bytes): string
-    {
-        if ($bytes < 1024) {
-            return "{$bytes} B";
-        }
-
-        if ($bytes < 1048576) {
-            return round($bytes / 1024, 2).' KB';
-        }
-
-        if ($bytes < 1073741824) {
-            return round($bytes / 1048576, 2).' MB';
-        }
-
-        return round($bytes / 1073741824, 2).' GB';
     }
 }

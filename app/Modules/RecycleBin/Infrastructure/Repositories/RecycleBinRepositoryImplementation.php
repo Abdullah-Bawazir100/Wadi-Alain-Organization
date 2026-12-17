@@ -99,6 +99,24 @@ class RecycleBinRepositoryImplementation implements RecycleBinRepositoryInterfac
         );
     }
 
+    private function applyAccessibleDepartmentsFilter(
+        Builder|QueryBuilder $query,
+        string $column,
+        ?array $accessibleDepartmentIds,
+    ): void {
+        if ($accessibleDepartmentIds === null) {
+            return;
+        }
+
+        $query->where(static function (Builder|QueryBuilder $scope) use ($column, $accessibleDepartmentIds): void {
+            $scope->whereNull($column);
+
+            if ($accessibleDepartmentIds !== []) {
+                $scope->orWhereIn($column, $accessibleDepartmentIds);
+            }
+        });
+    }
+
     /**
      * @param  list<int>|null  $accessibleDepartmentIds
      */
@@ -112,15 +130,40 @@ class RecycleBinRepositoryImplementation implements RecycleBinRepositoryInterfac
             $query->where($column, $departmentId);
         }
 
-        if ($accessibleDepartmentIds !== null) {
-            $query->where(static function (QueryBuilder $scope) use ($column, $accessibleDepartmentIds): void {
-                $scope->whereNull($column);
+        $this->applyAccessibleDepartmentsFilter($query, $column, $accessibleDepartmentIds);
+    }
 
-                if ($accessibleDepartmentIds !== []) {
-                    $scope->orWhereIn($column, $accessibleDepartmentIds);
-                }
-            });
-        }
+    /**
+     * @return Builder<Folder>
+     */
+    private function trashedFoldersWithCountsQuery(): Builder
+    {
+        return Folder::onlyTrashed()
+            ->with(['department:id,name,is_active', 'creator:id,name', 'deletedBy:id,name'])
+            ->withCount([
+                'children as trashed_children_count' => static fn (Builder $query) => $query
+                    ->onlyTrashed()
+                    ->where('deleted_with_parent', true),
+                'files as trashed_files_count' => static fn (Builder $query) => $query
+                    ->onlyTrashed()
+                    ->where('deleted_with_parent', true),
+            ]);
+    }
+
+    /**
+     * @return Builder<File>
+     */
+    private function trashedFilesQuery(): Builder
+    {
+        return File::onlyTrashed()
+            ->with([
+                'folder' => static fn ($query) => $query
+                    ->withTrashed()
+                    ->select(['id', 'name', 'department_id', 'parent_id', 'deleted_at'])
+                    ->with('department:id,name,is_active'),
+                'uploader:id,name',
+                'deletedBy:id,name',
+            ]);
     }
 
     /**
@@ -241,52 +284,19 @@ class RecycleBinRepositoryImplementation implements RecycleBinRepositoryInterfac
 
     public function findTrashedFolderById(int $id): ?Folder
     {
-        return Folder::onlyTrashed()
-            ->with(['department:id,name,is_active', 'creator:id,name', 'deletedBy:id,name'])
-            ->withCount([
-                'children as trashed_children_count' => static fn (Builder $query) => $query
-                    ->onlyTrashed()
-                    ->where('deleted_with_parent', true),
-                'files as trashed_files_count' => static fn (Builder $query) => $query
-                    ->onlyTrashed()
-                    ->where('deleted_with_parent', true),
-            ])
-            ->find($id);
+        return $this->trashedFoldersWithCountsQuery()->find($id);
     }
 
     public function findTrashedFolderWithContents(int $id): ?Folder
     {
-        return Folder::onlyTrashed()
-            ->with([
-                'department:id,name,is_active',
-                'creator:id,name',
-                'deletedBy:id,name',
-                'childrenRecursiveWithTrashed',
-                'filesWithTrashed',
-            ])
-            ->withCount([
-                'children as trashed_children_count' => static fn (Builder $query) => $query
-                    ->onlyTrashed()
-                    ->where('deleted_with_parent', true),
-                'files as trashed_files_count' => static fn (Builder $query) => $query
-                    ->onlyTrashed()
-                    ->where('deleted_with_parent', true),
-            ])
+        return $this->trashedFoldersWithCountsQuery()
+            ->with(['childrenRecursiveWithTrashed', 'filesWithTrashed'])
             ->find($id);
     }
 
     public function findTrashedFileById(int $id): ?File
     {
-        return File::onlyTrashed()
-            ->with([
-                'folder' => static fn ($query) => $query
-                    ->withTrashed()
-                    ->select(['id', 'name', 'department_id', 'parent_id', 'deleted_at'])
-                    ->with('department:id,name,is_active'),
-                'uploader:id,name',
-                'deletedBy:id,name',
-            ])
-            ->find($id);
+        return $this->trashedFilesQuery()->find($id);
     }
 
     public function findFolderIncludingTrashed(int $id): ?Folder
@@ -322,15 +332,31 @@ class RecycleBinRepositoryImplementation implements RecycleBinRepositoryInterfac
 
     public function collectCascadeTrashedFolderIds(int $folderId): array
     {
+        return $this->collectDescendantIdsBfs($folderId, onlyCascadeTrashed: true);
+    }
+
+    public function collectAllDescendantFolderIdsBottomUp(int $folderId): array
+    {
+        return array_reverse($this->collectDescendantIdsBfs($folderId, onlyCascadeTrashed: false));
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function collectDescendantIdsBfs(int $folderId, bool $onlyCascadeTrashed): array
+    {
         $collected = [$folderId];
         $seen = [$folderId => true];
         $currentLevelIds = [$folderId];
 
         while ($currentLevelIds !== []) {
+            $query = $onlyCascadeTrashed
+                ? Folder::onlyTrashed()->where('deleted_with_parent', true)
+                : Folder::withTrashed();
+
             /** @var list<int> $childIds */
-            $childIds = Folder::onlyTrashed()
+            $childIds = $query
                 ->whereIn('parent_id', $currentLevelIds)
-                ->where('deleted_with_parent', true)
                 ->pluck('id')
                 ->map(static fn (mixed $id): int => (int) $id)
                 ->all();
@@ -351,90 +377,34 @@ class RecycleBinRepositoryImplementation implements RecycleBinRepositoryInterfac
         return $collected;
     }
 
-    public function collectAllDescendantFolderIdsBottomUp(int $folderId): array
-    {
-        $topDown = [$folderId];
-        $seen = [$folderId => true];
-        $currentLevelIds = [$folderId];
-
-        while ($currentLevelIds !== []) {
-            /** @var list<int> $childIds */
-            $childIds = Folder::withTrashed()
-                ->whereIn('parent_id', $currentLevelIds)
-                ->pluck('id')
-                ->map(static fn (mixed $id): int => (int) $id)
-                ->all();
-
-            $newChildIds = [];
-
-            foreach ($childIds as $childId) {
-                if (! isset($seen[$childId])) {
-                    $seen[$childId] = true;
-                    $topDown[] = $childId;
-                    $newChildIds[] = $childId;
-                }
-            }
-
-            $currentLevelIds = $newChildIds;
-        }
-
-        return array_reverse($topDown);
-    }
-
     public function restoreFolder(Folder $folder, ?string $newName, bool $includeContents, array $cascadeFolderIds): Folder
     {
+        if (! $includeContents) {
+            return $this->restoreSingleFolderOnly($folder, $newName);
+        }
+
         $now = now();
+        $folderIds = $cascadeFolderIds !== [] ? $cascadeFolderIds : [(int) $folder->id];
 
-        DB::transaction(static function () use ($folder, $newName, $includeContents, $cascadeFolderIds, $now): void {
-            if ($includeContents) {
-                $folderIds = $cascadeFolderIds !== [] ? $cascadeFolderIds : [(int) $folder->id];
+        DB::transaction(static function () use ($folder, $newName, $folderIds, $now): void {
+            Folder::onlyTrashed()
+                ->whereIn('id', $folderIds)
+                ->update([
+                    'deleted_at' => null,
+                    'deleted_by' => null,
+                    'deleted_with_parent' => false,
+                    'updated_at' => $now,
+                ]);
 
-                Folder::onlyTrashed()
-                    ->whereIn('id', $folderIds)
-                    ->update([
-                        'deleted_at' => null,
-                        'deleted_by' => null,
-                        'deleted_with_parent' => false,
-                        'updated_at' => $now,
-                    ]);
-
-                File::onlyTrashed()
-                    ->whereIn('folder_id', $folderIds)
-                    ->where('deleted_with_parent', true)
-                    ->update([
-                        'deleted_at' => null,
-                        'deleted_by' => null,
-                        'deleted_with_parent' => false,
-                        'updated_at' => $now,
-                    ]);
-            } else {
-                Folder::onlyTrashed()
-                    ->whereKey($folder->id)
-                    ->update([
-                        'deleted_at' => null,
-                        'deleted_by' => null,
-                        'deleted_with_parent' => false,
-                        'updated_at' => $now,
-                    ]);
-
-                // Promote direct cascade-trashed children & files to standalone Recycle Bin roots
-                // so they remain visible when inspecting or emptying the Recycle Bin.
-                Folder::onlyTrashed()
-                    ->where('parent_id', $folder->id)
-                    ->where('deleted_with_parent', true)
-                    ->update([
-                        'deleted_with_parent' => false,
-                        'updated_at' => $now,
-                    ]);
-
-                File::onlyTrashed()
-                    ->where('folder_id', $folder->id)
-                    ->where('deleted_with_parent', true)
-                    ->update([
-                        'deleted_with_parent' => false,
-                        'updated_at' => $now,
-                    ]);
-            }
+            File::onlyTrashed()
+                ->whereIn('folder_id', $folderIds)
+                ->where('deleted_with_parent', true)
+                ->update([
+                    'deleted_at' => null,
+                    'deleted_by' => null,
+                    'deleted_with_parent' => false,
+                    'updated_at' => $now,
+                ]);
 
             if ($newName !== null && $newName !== (string) $folder->name) {
                 Folder::withTrashed()
@@ -577,17 +547,8 @@ class RecycleBinRepositoryImplementation implements RecycleBinRepositoryInterfac
     {
         $folderQuery = Folder::onlyTrashed()
             ->where('deleted_with_parent', false)
-            ->whereNotNull('parent_id');
-
-        if ($accessibleDepartmentIds !== null) {
-            $folderQuery->where(static function (Builder $scope) use ($accessibleDepartmentIds): void {
-                $scope->whereNull('department_id');
-
-                if ($accessibleDepartmentIds !== []) {
-                    $scope->orWhereIn('department_id', $accessibleDepartmentIds);
-                }
-            });
-        }
+            ->whereNotNull('parent_id')
+            ->tap(fn (Builder $query) => $this->applyAccessibleDepartmentsFilter($query, 'department_id', $accessibleDepartmentIds));
 
         /** @var list<int> $folderIds */
         $folderIds = $folderQuery
@@ -599,16 +560,11 @@ class RecycleBinRepositoryImplementation implements RecycleBinRepositoryInterfac
             ->where('deleted_with_parent', false);
 
         if ($accessibleDepartmentIds !== null) {
-            $fileQuery->whereHas('folder', static function (Builder $folderQuery) use ($accessibleDepartmentIds): void {
-                $folderQuery->withTrashed()
-                    ->where(static function (Builder $scope) use ($accessibleDepartmentIds): void {
-                        $scope->whereNull('department_id');
-
-                        if ($accessibleDepartmentIds !== []) {
-                            $scope->orWhereIn('department_id', $accessibleDepartmentIds);
-                        }
-                    });
-            });
+            $fileQuery->whereHas('folder', fn (Builder $folderQuery) => $this->applyAccessibleDepartmentsFilter(
+                $folderQuery->withTrashed(),
+                'department_id',
+                $accessibleDepartmentIds
+            ));
         }
 
         /** @var list<int> $fileIds */
@@ -638,32 +594,13 @@ class RecycleBinRepositoryImplementation implements RecycleBinRepositoryInterfac
 
     private function paginateFolders(RecycleBinFilterDTO $filter): LengthAwarePaginator
     {
-        return Folder::onlyTrashed()
+        return $this->trashedFoldersWithCountsQuery()
             ->where('deleted_with_parent', false)
-            ->with(['department:id,name,is_active', 'creator:id,name', 'deletedBy:id,name'])
-            ->withCount([
-                'children as trashed_children_count' => static fn (Builder $query) => $query
-                    ->onlyTrashed()
-                    ->where('deleted_with_parent', true),
-                'files as trashed_files_count' => static fn (Builder $query) => $query
-                    ->onlyTrashed()
-                    ->where('deleted_with_parent', true),
-            ])
             ->when(
                 $filter->departmentId !== null,
                 static fn (Builder $query) => $query->where('department_id', $filter->departmentId)
             )
-            ->when(
-                $filter->accessibleDepartmentIds !== null,
-                static fn (Builder $query) => $query->where(static function (Builder $scope) use ($filter): void {
-                    $scope->whereNull('department_id');
-                    $ids = $filter->accessibleDepartmentIds ?? [];
-
-                    if ($ids !== []) {
-                        $scope->orWhereIn('department_id', $ids);
-                    }
-                })
-            )
+            ->tap(fn (Builder $query) => $this->applyAccessibleDepartmentsFilter($query, 'department_id', $filter->accessibleDepartmentIds))
             ->when(
                 $filter->search !== null,
                 static fn (Builder $query) => $query->where('name', 'like', '%'.$filter->search.'%')
@@ -675,34 +612,16 @@ class RecycleBinRepositoryImplementation implements RecycleBinRepositoryInterfac
 
     private function paginateFiles(RecycleBinFilterDTO $filter): LengthAwarePaginator
     {
-        return File::onlyTrashed()
+        return $this->trashedFilesQuery()
             ->where('deleted_with_parent', false)
-            ->with([
-                'folder' => static fn ($query) => $query
-                    ->withTrashed()
-                    ->select(['id', 'name', 'department_id', 'parent_id', 'deleted_at'])
-                    ->with('department:id,name,is_active'),
-                'uploader:id,name',
-                'deletedBy:id,name',
-            ])
-            ->whereHas('folder', static function (Builder $folderQuery) use ($filter): void {
+            ->whereHas('folder', function (Builder $folderQuery) use ($filter): void {
                 $folderQuery->withTrashed();
 
                 if ($filter->departmentId !== null) {
                     $folderQuery->where('department_id', $filter->departmentId);
                 }
 
-                if ($filter->accessibleDepartmentIds !== null) {
-                    $ids = $filter->accessibleDepartmentIds;
-
-                    $folderQuery->where(static function (Builder $scope) use ($ids): void {
-                        $scope->whereNull('department_id');
-
-                        if ($ids !== []) {
-                            $scope->orWhereIn('department_id', $ids);
-                        }
-                    });
-                }
+                $this->applyAccessibleDepartmentsFilter($folderQuery, 'department_id', $filter->accessibleDepartmentIds);
             })
             ->when(
                 $filter->search !== null,
@@ -719,21 +638,12 @@ class RecycleBinRepositoryImplementation implements RecycleBinRepositoryInterfac
             ->selectRaw("'folder' as item_type, folders.id as item_id, folders.deleted_at as deleted_at")
             ->whereNotNull('folders.deleted_at')
             ->where('folders.deleted_with_parent', false)
-            ->when(
-                $filter->departmentId !== null,
-                static fn (QueryBuilder $query) => $query->where('folders.department_id', $filter->departmentId)
-            )
-            ->when(
-                $filter->accessibleDepartmentIds !== null,
-                static fn (QueryBuilder $query) => $query->where(static function (QueryBuilder $scope) use ($filter): void {
-                    $scope->whereNull('folders.department_id');
-                    $ids = $filter->accessibleDepartmentIds ?? [];
-
-                    if ($ids !== []) {
-                        $scope->orWhereIn('folders.department_id', $ids);
-                    }
-                })
-            )
+            ->tap(fn (QueryBuilder $query) => $this->applyDepartmentScope(
+                $query,
+                'folders.department_id',
+                $filter->accessibleDepartmentIds,
+                $filter->departmentId
+            ))
             ->when(
                 $filter->search !== null,
                 static fn (QueryBuilder $query) => $query->where('folders.name', 'like', '%'.$filter->search.'%')
@@ -744,21 +654,12 @@ class RecycleBinRepositoryImplementation implements RecycleBinRepositoryInterfac
             ->selectRaw("'file' as item_type, files.id as item_id, files.deleted_at as deleted_at")
             ->whereNotNull('files.deleted_at')
             ->where('files.deleted_with_parent', false)
-            ->when(
-                $filter->departmentId !== null,
-                static fn (QueryBuilder $query) => $query->where('parent_folders.department_id', $filter->departmentId)
-            )
-            ->when(
-                $filter->accessibleDepartmentIds !== null,
-                static fn (QueryBuilder $query) => $query->where(static function (QueryBuilder $scope) use ($filter): void {
-                    $scope->whereNull('parent_folders.department_id');
-                    $ids = $filter->accessibleDepartmentIds ?? [];
-
-                    if ($ids !== []) {
-                        $scope->orWhereIn('parent_folders.department_id', $ids);
-                    }
-                })
-            )
+            ->tap(fn (QueryBuilder $query) => $this->applyDepartmentScope(
+                $query,
+                'parent_folders.department_id',
+                $filter->accessibleDepartmentIds,
+                $filter->departmentId
+            ))
             ->when(
                 $filter->search !== null,
                 static fn (QueryBuilder $query) => $query->where('files.original_name', 'like', '%'.$filter->search.'%')
@@ -786,32 +687,15 @@ class RecycleBinRepositoryImplementation implements RecycleBinRepositoryInterfac
         }
 
         $foldersById = $folderIds !== []
-            ? Folder::onlyTrashed()
+            ? $this->trashedFoldersWithCountsQuery()
                 ->whereIn('id', $folderIds)
-                ->with(['department:id,name,is_active', 'creator:id,name', 'deletedBy:id,name'])
-                ->withCount([
-                    'children as trashed_children_count' => static fn (Builder $query) => $query
-                        ->onlyTrashed()
-                        ->where('deleted_with_parent', true),
-                    'files as trashed_files_count' => static fn (Builder $query) => $query
-                        ->onlyTrashed()
-                        ->where('deleted_with_parent', true),
-                ])
                 ->get()
                 ->keyBy('id')
             : collect();
 
         $filesById = $fileIds !== []
-            ? File::onlyTrashed()
+            ? $this->trashedFilesQuery()
                 ->whereIn('id', $fileIds)
-                ->with([
-                    'folder' => static fn ($query) => $query
-                        ->withTrashed()
-                        ->select(['id', 'name', 'department_id', 'parent_id', 'deleted_at'])
-                        ->with('department:id,name,is_active'),
-                    'uploader:id,name',
-                    'deletedBy:id,name',
-                ])
                 ->get()
                 ->keyBy('id')
             : collect();

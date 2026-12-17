@@ -2,6 +2,8 @@
 
 namespace App\Modules\RecycleBin\Application\DTOs;
 
+use App\Shared\Support\ByteFormatter;
+
 final readonly class RecycleBinDepartmentStatsDTO
 {
     public function __construct(
@@ -38,7 +40,7 @@ final readonly class RecycleBinDepartmentStatsDTO
             'deleted_files_count' => $this->deletedFilesCount,
             'total_deleted_count' => $this->deletedFoldersCount + $this->deletedFilesCount,
             'reclaimable_size_bytes' => $this->reclaimableSizeBytes,
-            'reclaimable_size_human' => RecycleBinStatsDTO::formatBytes($this->reclaimableSizeBytes),
+            'reclaimable_size_human' => ByteFormatter::format($this->reclaimableSizeBytes),
         ];
     }
 }

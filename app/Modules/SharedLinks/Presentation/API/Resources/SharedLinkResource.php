@@ -5,10 +5,9 @@ namespace App\Modules\SharedLinks\Presentation\API\Resources;
 use App\Models\SharedLink;
 use App\Modules\SharedLinks\Domain\Contracts\ShareTokenGeneratorInterface;
 use App\Modules\SharedLinks\Domain\Enums\ShareResourceType;
+use App\Modules\SharedLinks\Infrastructure\Security\CryptoShareTokenGenerator;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
-use Illuminate\Support\Facades\Crypt;
-use Throwable;
 
 /**
  * @mixin SharedLink
@@ -77,22 +76,13 @@ class SharedLinkResource extends JsonResource
             return null;
         }
 
-        try {
-            $plainToken = Crypt::decryptString($encrypted);
+        $tokenGenerator = (function_exists('app') && app()->bound(ShareTokenGeneratorInterface::class))
+            ? app(ShareTokenGeneratorInterface::class)
+            : new CryptoShareTokenGenerator;
 
-            if (app()->bound(ShareTokenGeneratorInterface::class)) {
-                return app(ShareTokenGeneratorInterface::class)->buildPublicUrl($plainToken);
-            }
+        $plainToken = $tokenGenerator->decryptToken($encrypted);
 
-            $baseUrl = rtrim((string) config('sharing.frontend_url', config('app.url', 'http://localhost')), '/');
-            $prefix = trim((string) config('sharing.public_path_prefix', 'share'), '/');
-
-            return $prefix !== ''
-                ? "{$baseUrl}/{$prefix}/{$plainToken}"
-                : "{$baseUrl}/{$plainToken}";
-        } catch (Throwable) {
-            return null;
-        }
+        return $plainToken !== null ? $tokenGenerator->buildPublicUrl($plainToken) : null;
     }
 
     private function resolveResourceName(): ?string

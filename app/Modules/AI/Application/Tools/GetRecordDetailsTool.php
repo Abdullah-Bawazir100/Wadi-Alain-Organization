@@ -121,7 +121,7 @@ class GetRecordDetailsTool extends AbstractReadOnlyTool
     private function getUser(User $actor, int $id): array
     {
         if (! $this->hasPermission($actor, SystemPermission::USERS_VIEW)) {
-            return json_decode($this->permissionDenied(SystemPermission::USERS_VIEW), true);
+            return $this->permissionDeniedPayload(SystemPermission::USERS_VIEW);
         }
 
         $user = $this->findUserByIdAction->execute($id);
@@ -159,7 +159,7 @@ class GetRecordDetailsTool extends AbstractReadOnlyTool
     private function getDepartment(User $actor, int $id): array
     {
         if (! $this->hasPermission($actor, SystemPermission::DEPARTMENTS_VIEW)) {
-            return json_decode($this->permissionDenied(SystemPermission::DEPARTMENTS_VIEW), true);
+            return $this->permissionDeniedPayload(SystemPermission::DEPARTMENTS_VIEW);
         }
 
         $department = $this->findDepartmentByIdAction->execute($id, $actor);
@@ -185,7 +185,7 @@ class GetRecordDetailsTool extends AbstractReadOnlyTool
     private function getRole(User $actor, int $id): array
     {
         if (! $this->hasPermission($actor, SystemPermission::ROLES_VIEW)) {
-            return json_decode($this->permissionDenied(SystemPermission::ROLES_VIEW), true);
+            return $this->permissionDeniedPayload(SystemPermission::ROLES_VIEW);
         }
 
         $role = $this->findRoleByIdAction->execute($id);
@@ -211,7 +211,7 @@ class GetRecordDetailsTool extends AbstractReadOnlyTool
     private function getActivityLog(User $actor, int $id): array
     {
         if (! $this->hasPermission($actor, SystemPermission::ACTIVITY_LOGS_VIEW)) {
-            return json_decode($this->permissionDenied(SystemPermission::ACTIVITY_LOGS_VIEW), true);
+            return $this->permissionDeniedPayload(SystemPermission::ACTIVITY_LOGS_VIEW);
         }
 
         $activity = $this->findActivityLogByIdAction->execute($id);
@@ -239,7 +239,7 @@ class GetRecordDetailsTool extends AbstractReadOnlyTool
     private function getUserAttachment(User $actor, int $id, ?int $userId): array
     {
         if (! $this->hasPermission($actor, SystemPermission::USER_ATTACHMENTS_VIEW)) {
-            return json_decode($this->permissionDenied(SystemPermission::USER_ATTACHMENTS_VIEW), true);
+            return $this->permissionDeniedPayload(SystemPermission::USER_ATTACHMENTS_VIEW);
         }
 
         $attachment = $userId !== null
@@ -273,7 +273,7 @@ class GetRecordDetailsTool extends AbstractReadOnlyTool
     private function getArchiveFolder(User $actor, int $id): array
     {
         if (! $this->hasPermission($actor, SystemPermission::ARCHIVE_VIEW)) {
-            return json_decode($this->permissionDenied(SystemPermission::ARCHIVE_VIEW), true);
+            return $this->permissionDeniedPayload(SystemPermission::ARCHIVE_VIEW);
         }
 
         $details = $this->getFolderDetailsAction->execute($id, $actor);
@@ -313,7 +313,7 @@ class GetRecordDetailsTool extends AbstractReadOnlyTool
     private function getArchiveFile(User $actor, int $id): array
     {
         if (! $this->hasPermission($actor, SystemPermission::ARCHIVE_VIEW)) {
-            return json_decode($this->permissionDenied(SystemPermission::ARCHIVE_VIEW), true);
+            return $this->permissionDeniedPayload(SystemPermission::ARCHIVE_VIEW);
         }
 
         $file = $this->getFileDetailsAction->execute($id, $actor);
@@ -343,7 +343,7 @@ class GetRecordDetailsTool extends AbstractReadOnlyTool
     private function getSettings(User $actor): array
     {
         if (! $this->hasPermission($actor, SystemPermission::SETTINGS_VIEW)) {
-            return json_decode($this->permissionDenied(SystemPermission::SETTINGS_VIEW), true);
+            return $this->permissionDeniedPayload(SystemPermission::SETTINGS_VIEW);
         }
 
         $settings = $this->getSystemSettingsAction->execute();

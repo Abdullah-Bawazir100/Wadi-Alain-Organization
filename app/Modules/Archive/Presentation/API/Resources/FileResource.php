@@ -4,6 +4,7 @@ namespace App\Modules\Archive\Presentation\API\Resources;
 
 use App\Models\File;
 use App\Modules\Archive\Domain\Contracts\ArchiveCloudStorageInterface;
+use App\Shared\Support\ByteFormatter;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -33,7 +34,7 @@ class FileResource extends JsonResource
             'extension' => $this->extension,
             'mime_type' => $this->mime_type,
             'size_bytes' => $sizeBytes,
-            'size_human' => $this->formatBytes($sizeBytes),
+            'size_human' => ByteFormatter::format($sizeBytes),
             'status' => $this->status,
             'status_label' => $this->statusLabel($this->status),
             'bucket' => $this->bucket,
@@ -72,18 +73,5 @@ class FileResource extends JsonResource
             File::STATUS_FAILED => 'فشل الرفع',
             default => $status,
         };
-    }
-
-    private function formatBytes(int $bytes): string
-    {
-        if ($bytes < 1024) {
-            return "{$bytes} B";
-        }
-
-        if ($bytes < 1048576) {
-            return round($bytes / 1024, 2).' KB';
-        }
-
-        return round($bytes / 1048576, 2).' MB';
     }
 }

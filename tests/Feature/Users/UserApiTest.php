@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
 use Spatie\Activitylog\Models\Activity;
+use Spatie\ResponseCache\Facades\ResponseCache;
 use Tests\TestCase;
 
 class UserApiTest extends TestCase
@@ -955,5 +956,48 @@ class UserApiTest extends TestCase
                 && str_contains((string) $request['html'], 'noura_m')
                 && str_contains((string) $request['html'], $tempPassword);
         });
+    }
+
+    public function test_user_image_url_resolves_proxy_headers_and_replaces_internal_docker_hosts(): void
+    {
+        Storage::fake('local');
+        config()->set('filesystems.attachments_disk', 'local');
+        config()->set('app.url', 'http://localhost:8080');
+
+        $storedPath = UploadedFile::fake()->image('avatar.png', 200, 200)->store('users/images', 'local');
+        $target = User::factory()->create([
+            'must_change_password' => false,
+            'image' => $storedPath,
+        ]);
+
+        // 1. Internal Docker host (e.g. backend-nginx) falls back to browser-accessible app.url (:8080)
+        $internalResponse = $this->withHeaders([
+            'Host' => 'backend-nginx',
+        ])->getJson("/api/v1/users/{$target->id}");
+
+        $internalResponse->assertOk();
+        $fallbackUrl = (string) $internalResponse->json('data.image');
+        $this->assertStringStartsWith('http://localhost:8080/api/v1/users/', $fallbackUrl);
+
+        // Signed URL path serves the image when requested directly without Bearer auth
+        auth()->forgetGuards();
+        $parsedPath = parse_url($fallbackUrl, PHP_URL_PATH).'?'.parse_url($fallbackUrl, PHP_URL_QUERY);
+        $this->get($parsedPath)->assertOk();
+
+        // 2. Trusted proxy forwarded host/port/proto overrides internal Docker host
+        ResponseCache::clear();
+        Sanctum::actingAs($this->admin, ['*']);
+        $proxiedResponse = $this->withServerVariables([
+            'REMOTE_ADDR' => '172.18.0.10',
+        ])->withHeaders([
+            'Host' => 'backend-nginx',
+            'X-Forwarded-Host' => 'localhost:3000',
+            'X-Forwarded-Proto' => 'http',
+            'X-Forwarded-Port' => '3000',
+        ])->getJson("/api/v1/users/{$target->id}");
+
+        $proxiedResponse->assertOk();
+        $proxiedUrl = (string) $proxiedResponse->json('data.image');
+        $this->assertStringStartsWith('http://localhost:3000/api/v1/users/', $proxiedUrl);
     }
 }

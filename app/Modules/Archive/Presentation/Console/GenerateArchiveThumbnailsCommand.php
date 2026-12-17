@@ -54,6 +54,7 @@ class GenerateArchiveThumbnailsCommand extends Command
 
             if ($rawBytes === null || $rawBytes === '') {
                 $skipped++;
+
                 continue;
             }
 
@@ -61,6 +62,7 @@ class GenerateArchiveThumbnailsCommand extends Command
 
             if ($webpBytes === null) {
                 $skipped++;
+
                 continue;
             }
 

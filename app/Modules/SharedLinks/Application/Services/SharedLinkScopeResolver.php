@@ -110,6 +110,20 @@ class SharedLinkScopeResolver
     }
 
     /**
+     * Never returns; records an unauthorized attempt when requested and throws out-of-scope exception.
+     *
+     * @throws ShareOutOfScopeException
+     */
+    private function denyOutOfScope(SharedLink $link, string $targetType, int $targetId, bool $logUnauthorized): never
+    {
+        if ($logUnauthorized) {
+            $this->recordUnauthorizedAttempt($link, $targetType, $targetId);
+        }
+
+        throw ShareOutOfScopeException::resourceOutOfShareScope();
+    }
+
+    /**
      * Verify `$folderId` is strictly inside `$link`'s active folder subtree (preventing IDOR & post-move leakage).
      *
      * @return array{folder: Folder, breadcrumbs: list<array{id: int, name: string}>}
@@ -119,28 +133,19 @@ class SharedLinkScopeResolver
     public function resolveScopedFolder(SharedLink $link, int $folderId, bool $logUnauthorized = true): array
     {
         if ($link->resource_type !== ShareResourceType::FOLDER->value) {
-            if ($logUnauthorized) {
-                $this->recordUnauthorizedAttempt($link, 'folder', $folderId);
-            }
-            throw ShareOutOfScopeException::resourceOutOfShareScope();
+            $this->denyOutOfScope($link, 'folder', $folderId, $logUnauthorized);
         }
 
         $folder = $this->sharedLinkRepository->findActiveFolder($folderId);
 
         if ($folder === null) {
-            if ($logUnauthorized) {
-                $this->recordUnauthorizedAttempt($link, 'folder', $folderId);
-            }
-            throw ShareOutOfScopeException::resourceOutOfShareScope();
+            $this->denyOutOfScope($link, 'folder', $folderId, $logUnauthorized);
         }
 
         $breadcrumbs = $this->sharedLinkRepository->resolveScopedAncestorChain($folder, (int) $link->resource_id);
 
         if ($breadcrumbs === null) {
-            if ($logUnauthorized) {
-                $this->recordUnauthorizedAttempt($link, 'folder', $folderId);
-            }
-            throw ShareOutOfScopeException::resourceOutOfShareScope();
+            $this->denyOutOfScope($link, 'folder', $folderId, $logUnauthorized);
         }
 
         return [
@@ -161,18 +166,12 @@ class SharedLinkScopeResolver
         $file = $this->sharedLinkRepository->findActiveFile($fileId);
 
         if ($file === null) {
-            if ($logUnauthorized) {
-                $this->recordUnauthorizedAttempt($link, 'file', $fileId);
-            }
-            throw ShareOutOfScopeException::resourceOutOfShareScope();
+            $this->denyOutOfScope($link, 'file', $fileId, $logUnauthorized);
         }
 
         if ($link->resource_type === ShareResourceType::FILE->value) {
             if ((int) $file->id !== (int) $link->resource_id) {
-                if ($logUnauthorized) {
-                    $this->recordUnauthorizedAttempt($link, 'file', $fileId);
-                }
-                throw ShareOutOfScopeException::resourceOutOfShareScope();
+                $this->denyOutOfScope($link, 'file', $fileId, $logUnauthorized);
             }
 
             return [
@@ -184,19 +183,13 @@ class SharedLinkScopeResolver
         $parentFolder = $this->sharedLinkRepository->findActiveFolder((int) $file->folder_id);
 
         if ($parentFolder === null) {
-            if ($logUnauthorized) {
-                $this->recordUnauthorizedAttempt($link, 'file', $fileId);
-            }
-            throw ShareOutOfScopeException::resourceOutOfShareScope();
+            $this->denyOutOfScope($link, 'file', $fileId, $logUnauthorized);
         }
 
         $breadcrumbs = $this->sharedLinkRepository->resolveScopedAncestorChain($parentFolder, (int) $link->resource_id);
 
         if ($breadcrumbs === null) {
-            if ($logUnauthorized) {
-                $this->recordUnauthorizedAttempt($link, 'file', $fileId);
-            }
-            throw ShareOutOfScopeException::resourceOutOfShareScope();
+            $this->denyOutOfScope($link, 'file', $fileId, $logUnauthorized);
         }
 
         return [

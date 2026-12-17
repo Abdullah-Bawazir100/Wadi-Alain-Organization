@@ -188,7 +188,7 @@ class GetStatisticsTool extends AbstractReadOnlyTool
     private function getUsersStats(User $actor): array
     {
         if (! $this->hasPermission($actor, SystemPermission::USERS_VIEW_STATS)) {
-            return json_decode($this->permissionDenied(SystemPermission::USERS_VIEW_STATS), true);
+            return $this->permissionDeniedPayload(SystemPermission::USERS_VIEW_STATS);
         }
 
         $stats = $this->getUserStatsAction->execute();
@@ -210,7 +210,7 @@ class GetStatisticsTool extends AbstractReadOnlyTool
     private function getDepartmentsStats(User $actor): array
     {
         if (! $this->hasPermission($actor, SystemPermission::DEPARTMENTS_VIEW_STATS)) {
-            return json_decode($this->permissionDenied(SystemPermission::DEPARTMENTS_VIEW_STATS), true);
+            return $this->permissionDeniedPayload(SystemPermission::DEPARTMENTS_VIEW_STATS);
         }
 
         $stats = $this->getDepartmentStatsAction->execute();
@@ -231,7 +231,7 @@ class GetStatisticsTool extends AbstractReadOnlyTool
     private function getDepartmentsUsersStats(User $actor, int $perPage): array
     {
         if (! $this->hasPermission($actor, SystemPermission::DEPARTMENTS_VIEW_STATS)) {
-            return json_decode($this->permissionDenied(SystemPermission::DEPARTMENTS_VIEW_STATS), true);
+            return $this->permissionDeniedPayload(SystemPermission::DEPARTMENTS_VIEW_STATS);
         }
 
         $paginator = $this->getDepartmentsUsersStatsAction->execute($perPage);
@@ -254,7 +254,7 @@ class GetStatisticsTool extends AbstractReadOnlyTool
     private function getRolesStats(User $actor): array
     {
         if (! $this->hasPermission($actor, SystemPermission::ROLES_VIEW)) {
-            return json_decode($this->permissionDenied(SystemPermission::ROLES_VIEW), true);
+            return $this->permissionDeniedPayload(SystemPermission::ROLES_VIEW);
         }
 
         $stats = $this->getRoleStatsAction->execute();
@@ -276,7 +276,7 @@ class GetStatisticsTool extends AbstractReadOnlyTool
     private function getActivityStats(User $actor, ?string $logName): array
     {
         if (! $this->hasPermission($actor, SystemPermission::ACTIVITY_LOGS_VIEW_STATS)) {
-            return json_decode($this->permissionDenied(SystemPermission::ACTIVITY_LOGS_VIEW_STATS), true);
+            return $this->permissionDeniedPayload(SystemPermission::ACTIVITY_LOGS_VIEW_STATS);
         }
 
         $stats = $this->getActivityLogStatsAction->execute($logName);
@@ -298,7 +298,7 @@ class GetStatisticsTool extends AbstractReadOnlyTool
     private function getWeeklyActivityStats(User $actor, Request $request, ?string $logName): array
     {
         if (! $this->hasPermission($actor, SystemPermission::ACTIVITY_LOGS_VIEW_STATS)) {
-            return json_decode($this->permissionDenied(SystemPermission::ACTIVITY_LOGS_VIEW_STATS), true);
+            return $this->permissionDeniedPayload(SystemPermission::ACTIVITY_LOGS_VIEW_STATS);
         }
 
         $dto = WeeklyActivityStatsFilterDTO::fromArray([
@@ -335,7 +335,7 @@ class GetStatisticsTool extends AbstractReadOnlyTool
     private function getArchiveStats(User $actor): array
     {
         if (! $this->hasPermission($actor, SystemPermission::ARCHIVE_VIEW)) {
-            return json_decode($this->permissionDenied(SystemPermission::ARCHIVE_VIEW), true);
+            return $this->permissionDeniedPayload(SystemPermission::ARCHIVE_VIEW);
         }
 
         return [
