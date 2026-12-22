@@ -254,11 +254,10 @@ class RecycleBinApiTest extends TestCase
         $this->patchJson("/api/v1/archive/folders/{$parentId}", ['name' => 'المشاريع المعتمدة'])->assertOk();
 
         $updatedTrashed = File::withTrashed()->findOrFail($trashedImg->id);
-        $this->assertStringStartsWith('wadi-alain-archive/المشاريع-المعتمدة/', $updatedTrashed->storage_key);
+        $this->assertSame($oldStorageKey, $updatedTrashed->storage_key);
+        $this->assertSame($oldThumbKey, (string) $updatedTrashed->thumbnail_key);
         Storage::disk('s3')->assertExists($updatedTrashed->storage_key);
         Storage::disk('s3')->assertExists((string) $updatedTrashed->thumbnail_key);
-        Storage::disk('s3')->assertMissing($oldStorageKey);
-        Storage::disk('s3')->assertMissing($oldThumbKey);
 
         // Restore `plan.png` cleanly with S3 object present at new key
         $this->postJson('/api/v1/recycle-bin/files/restore', [

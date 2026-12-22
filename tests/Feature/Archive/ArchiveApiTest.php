@@ -52,7 +52,7 @@ class ArchiveApiTest extends TestCase
 
         $this->assertNotNull($root);
         $this->assertNotNull($root->created_by);
-        $this->assertContains('wadi-alain-archive', Storage::disk('s3')->allDirectories());
+        $this->assertSame([], Storage::disk('s3')->allDirectories());
 
         // Pre-existing orphan folder now automatically points to the seeded root folder!
         $this->assertSame($root->id, $orphan->fresh()->parent_id);
@@ -113,7 +113,7 @@ class ArchiveApiTest extends TestCase
             ->assertJsonPath('data.department_id', null)
             ->assertJsonPath('data.parent_id', $rootFolder->id);
 
-        $this->assertContains('wadi-alain-archive/اللوائح-والنماذج-العامة', Storage::disk('s3')->allDirectories());
+        $this->assertNotContains('wadi-alain-archive/اللوائح-والنماذج-العامة', Storage::disk('s3')->allDirectories());
         $this->assertNull(Folder::findOrFail($generalRes->json('data.id'))->department_id);
 
         // 3. If a general folder already existed with the same name as a newly created department, it links department_id cleanly
@@ -157,7 +157,7 @@ class ArchiveApiTest extends TestCase
             ->assertJsonPath('data.s3_path', 'wadi-alain-archive/ملفات-الموظفين');
 
         $rootFolderId = (int) $topFolderRes->json('data.id');
-        $this->assertContains('wadi-alain-archive/ملفات-الموظفين', Storage::disk('s3')->allDirectories());
+        $this->assertSame([], Storage::disk('s3')->allDirectories());
 
         // 2. Duplicate folder name at the same root level is rejected with 409
         $this->postJson('/api/v1/archive/folders', [
@@ -177,7 +177,7 @@ class ArchiveApiTest extends TestCase
             ->assertJsonPath('data.s3_path', 'wadi-alain-archive/ملفات-الموظفين/عقود-2026');
 
         $subFolderId = (int) $subFolderRes->json('data.id');
-        $this->assertContains('wadi-alain-archive/ملفات-الموظفين/عقود-2026', Storage::disk('s3')->allDirectories());
+        $this->assertSame([], Storage::disk('s3')->allDirectories());
 
         // Create a 3rd-level grandchild folder inside subfolder to verify recursive nested display
         $grandChildRes = $this->postJson('/api/v1/archive/folders', [
@@ -288,8 +288,8 @@ class ArchiveApiTest extends TestCase
             ->assertJsonPath('data.files.0.method', 'PUT')
             ->assertJsonPath('data.files.0.headers.Content-Type', 'application/pdf');
 
-        $this->assertStringStartsWith(
-            'wadi-alain-archive/المراسلات-الرسمية/',
+        $this->assertMatchesRegularExpression(
+            '#^wadi-alain-archive/objects/\d{4}/\d{2}/[^/]+\.pdf$#',
             (string) $singleResponse->json('data.files.0.storage_key')
         );
         $this->assertNotEmpty($singleResponse->json('data.files.0.upload_url'));
@@ -357,7 +357,7 @@ class ArchiveApiTest extends TestCase
         $firstKey = (string) $presignRes->json('data.files.0.storage_key');
         $secondKey = (string) $presignRes->json('data.files.1.storage_key');
 
-        $this->assertStringStartsWith('org-root-archive/الميزانيات/الربع-الأول/', $firstKey);
+        $this->assertMatchesRegularExpression('#^org-root-archive/objects/\d{4}/\d{2}/[^/]+\.pdf$#', $firstKey);
 
         // Confirm fails with 422 if files were NOT uploaded to S3 yet
         $this->postJson('/api/v1/archive/files/confirm', [
@@ -487,7 +487,7 @@ class ArchiveApiTest extends TestCase
 
         $fileId = (int) $uploaded['id'];
         $oldStorageKey = (string) $uploaded['storage_key'];
-        $this->assertStringStartsWith('wadi-alain-archive/قسم-الموارد-البشرية/لوائح-المؤسسة-العامة/إصدار-2026/', $oldStorageKey);
+        $this->assertMatchesRegularExpression('#^wadi-alain-archive/objects/\d{4}/\d{2}/[^/]+\.pdf$#', $oldStorageKey);
         Storage::disk('s3')->assertExists($oldStorageKey);
 
         // Also upload an image with WebP thumbnail directly inside $mistakenFolderId so we verify full subtree + thumbnails move synchronously without Queue
@@ -538,18 +538,14 @@ class ArchiveApiTest extends TestCase
         Queue::assertNothingPushed();
 
         $updatedFile = File::findOrFail($fileId);
-        $this->assertStringStartsWith('wadi-alain-archive/لوائح-المؤسسة-العامة/إصدار-2026/', $updatedFile->storage_key);
+        $this->assertSame($oldStorageKey, $updatedFile->storage_key);
         Storage::disk('s3')->assertExists($updatedFile->storage_key);
-        Storage::disk('s3')->assertMissing($oldStorageKey);
 
         $updatedImg = File::findOrFail($mistakenImgId);
-        $this->assertStringStartsWith('wadi-alain-archive/لوائح-المؤسسة-العامة/', $updatedImg->storage_key);
-        $this->assertStringStartsWith('wadi-alain-archive/لوائح-المؤسسة-العامة/thumbnails/', (string) $updatedImg->thumbnail_key);
+        $this->assertSame($mistakenImgKey, $updatedImg->storage_key);
+        $this->assertSame($mistakenThumbKey, (string) $updatedImg->thumbnail_key);
         Storage::disk('s3')->assertExists($updatedImg->storage_key);
         Storage::disk('s3')->assertExists((string) $updatedImg->thumbnail_key);
-        Storage::disk('s3')->assertMissing($mistakenImgKey);
-        Storage::disk('s3')->assertMissing($mistakenThumbKey);
-        $this->assertContains('wadi-alain-archive/لوائح-المؤسسة-العامة/إصدار-2026', Storage::disk('s3')->allDirectories());
 
         // 6. Move into another General Folder -> department_id remains null
         $generalContainerId = (int) $this->postJson('/api/v1/archive/folders', [
@@ -574,7 +570,7 @@ class ArchiveApiTest extends TestCase
 
         $this->assertSame($financeDeptId, Folder::findOrFail($nestedSubId)->department_id);
         $finalFile = File::findOrFail($fileId);
-        $this->assertStringStartsWith('wadi-alain-archive/قسم-المالية/لوائح-المؤسسة-العامة/إصدار-2026/', $finalFile->storage_key);
+        $this->assertSame($oldStorageKey, $finalFile->storage_key);
         Storage::disk('s3')->assertExists($finalFile->storage_key);
 
         // Activity log recorded for folder move
@@ -639,9 +635,8 @@ class ArchiveApiTest extends TestCase
             ->assertJsonPath('data.s3_path', 'wadi-alain-archive/قسم-التقنية/مشاريع-الأنظمة-2026');
 
         $updatedFile = File::findOrFail($fileId);
-        $this->assertStringStartsWith('wadi-alain-archive/قسم-التقنية/مشاريع-الأنظمة-2026/', $updatedFile->storage_key);
+        $this->assertSame($oldKey, $updatedFile->storage_key);
         Storage::disk('s3')->assertExists($updatedFile->storage_key);
-        Storage::disk('s3')->assertMissing($oldKey);
 
         // 4. General folder can also be renamed freely by Super Admin
         $generalId = (int) $this->postJson('/api/v1/archive/folders', [
@@ -663,11 +658,10 @@ class ArchiveApiTest extends TestCase
             ->assertJsonPath('data.s3_path', 'wadi-alain-archive/مجلد-التقنية-والابتكار');
 
         $afterDeptRenameFile = File::findOrFail($fileId);
-        $this->assertStringStartsWith('wadi-alain-archive/مجلد-التقنية-والابتكار/مشاريع-الأنظمة-2026/', $afterDeptRenameFile->storage_key);
+        $this->assertSame($prevDeptFileKey, $afterDeptRenameFile->storage_key);
         Storage::disk('s3')->assertExists($afterDeptRenameFile->storage_key);
-        Storage::disk('s3')->assertMissing($prevDeptFileKey);
 
-        // 6. Super Admin CAN rename the Root Folder itself -> updates S3 root prefix across entire archive!
+        // 6. Super Admin CAN rename the Root Folder itself while S3 object keys stay immutable
         $prevRootFileKey = $afterDeptRenameFile->storage_key;
         $this->patchJson("/api/v1/archive/folders/{$rootFolder->id}", [
             'name' => 'wadi-alain-main-archive',
@@ -677,12 +671,8 @@ class ArchiveApiTest extends TestCase
             ->assertJsonPath('data.s3_path', 'wadi-alain-main-archive');
 
         $afterRootRenameFile = File::findOrFail($fileId);
-        $this->assertStringStartsWith(
-            'wadi-alain-main-archive/مجلد-التقنية-والابتكار/مشاريع-الأنظمة-2026/',
-            $afterRootRenameFile->storage_key
-        );
+        $this->assertSame($prevRootFileKey, $afterRootRenameFile->storage_key);
         Storage::disk('s3')->assertExists($afterRootRenameFile->storage_key);
-        Storage::disk('s3')->assertMissing($prevRootFileKey);
 
         // Listing folders now reflects the new Root Folder name dynamically
         $this->getJson('/api/v1/archive/folders')
@@ -1071,21 +1061,22 @@ class ArchiveApiTest extends TestCase
 
         $fileId = (int) $uploaded['id'];
         $oldStorageKey = (string) $uploaded['storage_key'];
-        $this->assertStringStartsWith('wadi-alain-archive/قسم-العلاقات-العامة/بيانات-صحفية/', $oldStorageKey);
+        $this->assertMatchesRegularExpression('#^wadi-alain-archive/objects/\d{4}/\d{2}/[^/]+\.pdf$#', $oldStorageKey);
         Storage::disk('s3')->assertExists($oldStorageKey);
 
-        // 3. Rename the Department -> automatically renames its Archive folder and relocates nested S3 files!
+        // 3. Rename the Department -> automatically renames its Archive folder on S3 (immutable objects stay intact)
         $this->patchJson("/api/v1/departments/{$deptId}", [
             'name' => 'قسم الاتصال المؤسسي',
         ])->assertOk()
             ->assertJsonPath('data.name', 'قسم الاتصال المؤسسي');
 
         $this->assertSame('قسم الاتصال المؤسسي', $deptFolder->fresh()->name);
+        $this->assertContains('wadi-alain-archive/قسم-الاتصال-المؤسسي', Storage::disk('s3')->allDirectories());
+        $this->assertNotContains('wadi-alain-archive/قسم-العلاقات-العامة', Storage::disk('s3')->allDirectories());
 
         $relocatedFile = File::findOrFail($fileId);
-        $this->assertStringStartsWith('wadi-alain-archive/قسم-الاتصال-المؤسسي/بيانات-صحفية/', $relocatedFile->storage_key);
+        $this->assertSame($oldStorageKey, $relocatedFile->storage_key);
         Storage::disk('s3')->assertExists($relocatedFile->storage_key);
-        Storage::disk('s3')->assertMissing($oldStorageKey);
 
         $this->assertDatabaseHas('activity_log', [
             'log_name' => 'archive',
@@ -1150,11 +1141,10 @@ class ArchiveApiTest extends TestCase
         ])->assertOk();
 
         $relocated = File::findOrFail($fileId);
-        $this->assertStringStartsWith('wadi-alain-archive/صور-الفعاليات/', $relocated->storage_key);
-        $this->assertStringStartsWith('wadi-alain-archive/صور-الفعاليات/thumbnails/', (string) $relocated->thumbnail_key);
+        $this->assertSame($imageKey, $relocated->storage_key);
+        $this->assertSame($thumbKey, (string) $relocated->thumbnail_key);
         Storage::disk('s3')->assertExists($relocated->storage_key);
         Storage::disk('s3')->assertExists((string) $relocated->thumbnail_key);
-        Storage::disk('s3')->assertMissing($thumbKey);
     }
 
     public function test_update_and_move_single_and_multiple_files_syncs_s3_and_enforces_permissions_and_department_scope(): void
@@ -1231,12 +1221,10 @@ class ArchiveApiTest extends TestCase
 
         $newImgKey = (string) $moveImgRes->json('data.files.0.storage_key');
         $newThumbKey = (string) $moveImgRes->json('data.files.0.thumbnail_key');
-        $this->assertStringStartsWith('wadi-alain-archive/قسم-الموارد-البشرية/ملفات-الموظفين/', $newImgKey);
-        $this->assertStringStartsWith('wadi-alain-archive/قسم-الموارد-البشرية/ملفات-الموظفين/thumbnails/', $newThumbKey);
+        $this->assertSame($imgKey, $newImgKey);
+        $this->assertSame($imgThumbKey, $newThumbKey);
         Storage::disk('s3')->assertExists($newImgKey);
         Storage::disk('s3')->assertExists($newThumbKey);
-        Storage::disk('s3')->assertMissing($imgKey);
-        Storage::disk('s3')->assertMissing($imgThumbKey);
 
         // 3. Employee without archive.update-files permission gets 403 FORBIDDEN even when holding archive.update-folders
         $foldersOnlyUser = User::withoutEvents(fn () => User::factory()->create(['is_active' => true, 'must_change_password' => false]));
@@ -1285,10 +1273,8 @@ class ArchiveApiTest extends TestCase
             ->assertJsonPath('data.files.1.folder_id', $rootFolder->id);
 
         $rootPdfOneKey = (string) $bulkRootRes->json('data.files.0.storage_key');
-        $this->assertStringStartsWith('wadi-alain-archive/', $rootPdfOneKey);
-        $this->assertStringNotContainsString('قسم-الموارد-البشرية', $rootPdfOneKey);
+        $this->assertSame((string) $pdfOne['storage_key'], $rootPdfOneKey);
         Storage::disk('s3')->assertExists($rootPdfOneKey);
-        Storage::disk('s3')->assertMissing((string) $pdfOne['storage_key']);
 
         // ALLOWED to rename and move General Folder files as non-super-admin
         $this->patchJson('/api/v1/archive/files/move', [
@@ -1312,7 +1298,7 @@ class ArchiveApiTest extends TestCase
             ->assertJsonPath('data.files.0.folder_id', $financeMain->id);
 
         $movedToFinance = File::findOrFail($pdfOneId);
-        $this->assertStringStartsWith('wadi-alain-archive/قسم-المالية/', $movedToFinance->storage_key);
+        $this->assertSame((string) $pdfOne['storage_key'], $movedToFinance->storage_key);
         Storage::disk('s3')->assertExists($movedToFinance->storage_key);
 
         // Moving back to a folder that already has the same filename is blocked with 409 DUPLICATE_FILE_NAME

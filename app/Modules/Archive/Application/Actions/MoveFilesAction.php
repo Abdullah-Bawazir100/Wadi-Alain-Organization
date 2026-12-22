@@ -7,7 +7,6 @@ use App\Models\Folder;
 use App\Models\User;
 use App\Modules\Archive\Application\DTOs\MoveFilesDTO;
 use App\Modules\Archive\Domain\Contracts\ArchiveCloudStorageInterface;
-use App\Modules\Archive\Domain\Exceptions\ArchiveStorageException;
 use App\Modules\Archive\Domain\Exceptions\DuplicateFileNameException;
 use App\Modules\Archive\Domain\Exceptions\FileNotFoundException;
 use App\Modules\Archive\Domain\Exceptions\FileOperationConflictException;
@@ -22,8 +21,6 @@ use App\Shared\ActivityLog\DTOs\RecordActivityDTO;
 use App\Shared\ActivityLog\Enums\ActivityEvent;
 use App\Shared\Cache\Contracts\ResponseCacheInvalidatorInterface;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Str;
-use Throwable;
 
 class MoveFilesAction
 {
@@ -37,7 +34,7 @@ class MoveFilesAction
     ) {}
 
     /**
-     * Move one or more archive files synchronously on AWS S3 (including thumbnails) and update DB atomically per file.
+     * Move one or more archive files in the database without relocating immutable objects on AWS S3.
      *
      * @return Collection<int, File>
      *
@@ -47,7 +44,6 @@ class MoveFilesAction
      * @throws InvalidFileMoveTargetException
      * @throws FileOperationConflictException
      * @throws DuplicateFileNameException
-     * @throws ArchiveStorageException
      */
     public function execute(MoveFilesDTO $dto, ?User $actor = null): Collection
     {
@@ -60,14 +56,6 @@ class MoveFilesAction
         $targetFolder = $this->resolveTargetFolder($dto->targetFolderId, $rootFolder);
         $files = $this->loadAndValidateFiles($uniqueFileIds, $targetFolder, $actor);
 
-        $targetChain = $this->folderRepository->resolveAncestorChain($targetFolder);
-        $targetAncestorNames = array_column($targetChain, 'name');
-        $isCloudConfigured = $this->cloudStorage->isCloudConfigured();
-
-        $targetFolderS3Path = $isCloudConfigured
-            ? $this->cloudStorage->ensureFolderOnCloud($targetAncestorNames)
-            : $this->cloudStorage->buildFolderS3Path($targetAncestorNames);
-
         $movedFiles = collect();
 
         try {
@@ -75,8 +63,6 @@ class MoveFilesAction
                 $movedFiles->push($this->moveSingleFile(
                     file: $file,
                     targetFolder: $targetFolder,
-                    targetFolderS3Path: $targetFolderS3Path,
-                    isCloudConfigured: $isCloudConfigured,
                     actor: $actor,
                 ));
             }
@@ -149,53 +135,20 @@ class MoveFilesAction
     private function moveSingleFile(
         File $file,
         Folder $targetFolder,
-        string $targetFolderS3Path,
-        bool $isCloudConfigured,
         ?User $actor,
     ): File {
         $oldFolderId = (int) $file->folder_id;
         $oldDepartmentId = $file->folder?->department_id !== null ? (int) $file->folder->department_id : null;
-        $oldStorageKey = (string) $file->storage_key;
-        $oldThumbnailKey = $file->thumbnail_key !== null && trim((string) $file->thumbnail_key) !== ''
+        $storageKey = (string) $file->storage_key;
+        $thumbnailKey = $file->thumbnail_key !== null && trim((string) $file->thumbnail_key) !== ''
             ? (string) $file->thumbnail_key
             : null;
-
-        $objectBasename = basename($oldStorageKey);
-
-        if ($objectBasename === '' || $objectBasename === '.' || $objectBasename === '..') {
-            $objectBasename = $file->extension !== null && $file->extension !== ''
-                ? Str::uuid()->toString().'.'.$file->extension
-                : Str::uuid()->toString();
-        }
-
-        $newStorageKey = rtrim($targetFolderS3Path, '/').'/'.$objectBasename;
-        $newThumbnailKey = $oldThumbnailKey !== null
-            ? $this->cloudStorage->generateThumbnailStorageKey($newStorageKey)
-            : null;
-
-        if ($isCloudConfigured) {
-            $this->cloudStorage->moveObjectOnCloud($oldStorageKey, $newStorageKey);
-
-            if ($oldThumbnailKey !== null && $newThumbnailKey !== null) {
-                try {
-                    $this->cloudStorage->moveObjectOnCloud($oldThumbnailKey, $newThumbnailKey);
-                } catch (Throwable $exception) {
-                    // Best-effort rollback of main object if companion thumbnail relocation fails
-                    try {
-                        $this->cloudStorage->moveObjectOnCloud($newStorageKey, $oldStorageKey);
-                    } catch (Throwable) {
-                    }
-
-                    throw $exception;
-                }
-            }
-        }
 
         $movedFile = $this->fileRepository->moveFile(
             file: $file,
             newFolderId: (int) $targetFolder->id,
-            newStorageKey: $newStorageKey,
-            newThumbnailKey: $newThumbnailKey,
+            newStorageKey: $storageKey,
+            newThumbnailKey: $thumbnailKey,
         );
 
         $newDepartmentId = $targetFolder->department_id !== null ? (int) $targetFolder->department_id : null;
@@ -212,10 +165,7 @@ class MoveFilesAction
                 'new_folder_id' => (int) $targetFolder->id,
                 'old_department_id' => $oldDepartmentId,
                 'new_department_id' => $newDepartmentId,
-                'old_storage_key' => $oldStorageKey,
-                'new_storage_key' => $newStorageKey,
-                'old_thumbnail_key' => $oldThumbnailKey,
-                'new_thumbnail_key' => $newThumbnailKey,
+                'storage_key' => $storageKey,
             ],
         ));
 

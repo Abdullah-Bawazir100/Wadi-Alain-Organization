@@ -68,7 +68,7 @@ class CreateFolderAction
 
         $parentChain = $this->folderRepository->resolveAncestorChain($parent);
         $ancestorNames = [...array_column($parentChain, 'name'), $dto->name];
-        $s3Path = $this->cloudStorage->ensureFolderOnCloud($ancestorNames);
+        $s3Path = $this->cloudStorage->buildFolderS3Path($ancestorNames);
 
         $folder = $this->folderRepository->create([
             'name' => $dto->name,

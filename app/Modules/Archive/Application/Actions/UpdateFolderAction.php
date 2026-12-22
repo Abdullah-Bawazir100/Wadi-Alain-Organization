@@ -5,11 +5,8 @@ namespace App\Modules\Archive\Application\Actions;
 use App\Models\Folder;
 use App\Models\User;
 use App\Modules\Archive\Application\DTOs\UpdateFolderDTO;
-use App\Modules\Archive\Application\Services\ArchiveFolderSubtreeRelocator;
 use App\Modules\Archive\Domain\Contracts\ArchiveCloudStorageInterface;
-use App\Modules\Archive\Domain\Exceptions\ArchiveStorageException;
 use App\Modules\Archive\Domain\Exceptions\DuplicateFolderNameException;
-use App\Modules\Archive\Domain\Exceptions\FolderHasPendingUploadsException;
 use App\Modules\Archive\Domain\Exceptions\FolderNotFoundException;
 use App\Modules\Archive\Domain\Exceptions\ProtectedArchiveFolderException;
 use App\Modules\Archive\Domain\Exceptions\UnauthorizedDepartmentFolderAccessException;
@@ -30,7 +27,6 @@ class UpdateFolderAction
         private readonly ActivityLoggerInterface $activityLogger,
         private readonly ResponseCacheInvalidatorInterface $cacheInvalidator,
         private readonly ArchiveFolderAccessGuard $accessGuard = new ArchiveFolderAccessGuard,
-        private readonly ArchiveFolderSubtreeRelocator $subtreeRelocator = new ArchiveFolderSubtreeRelocator,
     ) {}
 
     /**
@@ -38,8 +34,6 @@ class UpdateFolderAction
      * @throws ProtectedArchiveFolderException
      * @throws UnauthorizedDepartmentFolderAccessException
      * @throws DuplicateFolderNameException
-     * @throws FolderHasPendingUploadsException
-     * @throws ArchiveStorageException
      */
     public function execute(UpdateFolderDTO $dto, ?User $actor = null): Folder
     {
@@ -74,14 +68,6 @@ class UpdateFolderAction
             throw new DuplicateFolderNameException($newName);
         }
 
-        $subtreeFolderIds = $this->folderRepository->collectSubtreeFolderIds((int) $folder->id);
-
-        if ($this->fileRepository->hasInFlightUploadsInFolders($subtreeFolderIds)) {
-            throw new FolderHasPendingUploadsException(
-                'لا يمكن تعديل اسم المجلد حالياً لوجود ملفات قيد الرفع بداخله. يرجى الانتظار حتى يكتمل رفعها.'
-            );
-        }
-
         $oldChain = $this->folderRepository->resolveAncestorChain($folder);
         $oldS3Path = $this->cloudStorage->buildFolderS3Path(array_column($oldChain, 'name'));
 
@@ -92,15 +78,6 @@ class UpdateFolderAction
 
         $updatedFolder->setAttribute('s3_path', $newS3Path);
         $updatedFolder->setAttribute('breadcrumbs', $newChain);
-
-        $this->subtreeRelocator->relocate(
-            folderRepository: $this->folderRepository,
-            fileRepository: $this->fileRepository,
-            cloudStorage: $this->cloudStorage,
-            oldS3Path: $oldS3Path,
-            newS3Path: $newS3Path,
-            subtreeFolderIds: $subtreeFolderIds,
-        );
 
         $this->cacheInvalidator->clear();
 

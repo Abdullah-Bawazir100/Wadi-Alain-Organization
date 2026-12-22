@@ -26,6 +26,7 @@ use App\Modules\Archive\Application\DTOs\PresignArchiveFileItemDTO;
 use App\Modules\Archive\Application\DTOs\PresignArchiveUploadsDTO;
 use App\Modules\Archive\Application\DTOs\UpdateFileDTO;
 use App\Modules\Archive\Application\DTOs\UpdateFolderDTO;
+use App\Modules\Archive\Application\Services\ArchivePresignTicketStore;
 use App\Modules\Archive\Domain\Contracts\ArchiveCloudStorageInterface;
 use App\Modules\Archive\Domain\Exceptions\ArchiveObjectNotUploadedException;
 use App\Modules\Archive\Domain\Exceptions\DuplicateFileNameException;
@@ -43,6 +44,8 @@ use App\Modules\Identity\Domain\Enums\SystemRole;
 use App\Shared\ActivityLog\Contracts\ActivityLoggerInterface;
 use App\Shared\ActivityLog\DTOs\RecordActivityDTO;
 use App\Shared\Cache\Contracts\ResponseCacheInvalidatorInterface;
+use Illuminate\Cache\ArrayStore;
+use Illuminate\Cache\Repository as CacheRepository;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Mockery;
 use Mockery\Adapter\Phpunit\MockeryPHPUnitIntegration;
@@ -128,7 +131,7 @@ class ArchiveActionsAndJobTest extends TestCase
             ['id' => 1, 'name' => 'wadi-alain-archive'],
         ]);
 
-        $cloudStorage->shouldReceive('ensureFolderOnCloud')
+        $cloudStorage->shouldReceive('buildFolderS3Path')
             ->once()
             ->with(['wadi-alain-archive', 'قسم الاعلام'])
             ->andReturn('wadi-alain-archive/قسم-الاعلام');
@@ -181,7 +184,7 @@ class ArchiveActionsAndJobTest extends TestCase
             ['id' => 10, 'name' => 'العقود'],
         ]);
 
-        $cloudStorage->shouldReceive('ensureFolderOnCloud')
+        $cloudStorage->shouldReceive('buildFolderS3Path')
             ->once()
             ->with(['wadi-alain-archive', 'العقود', '2026'])
             ->andReturn('wadi-alain-archive/العقود/2026');
@@ -244,6 +247,8 @@ class ArchiveActionsAndJobTest extends TestCase
         $logger = Mockery::mock(ActivityLoggerInterface::class);
         $cache = Mockery::mock(ResponseCacheInvalidatorInterface::class);
 
+        $ticketStore = new ArchivePresignTicketStore(new CacheRepository(new ArrayStore));
+
         // 1. Presign returns signed PUT URL without touching DB
         $folderRepo->shouldReceive('findById')->once()->with(10)->andReturn($folder);
         $folderRepo->shouldReceive('resolveAncestorChain')->once()->with($folder)->andReturn([
@@ -254,45 +259,37 @@ class ArchiveActionsAndJobTest extends TestCase
             ->once()
             ->with(['wadi-alain-archive', 'العقود'])
             ->andReturn('wadi-alain-archive/العقود');
-        $cloudStorage->shouldNotReceive('ensureFolderOnCloud');
         $cloudStorage->shouldReceive('bucketName')->once()->andReturn('wadi-bucket');
         $cloudStorage->shouldReceive('generateFileStorageKey')
             ->once()
             ->with(['wadi-alain-archive', 'العقود'], 'pdf')
-            ->andReturn('wadi-alain-archive/العقود/uuid.pdf');
+            ->andReturn('wadi-alain-archive/objects/2026/12/uuid.pdf');
         $cloudStorage->shouldReceive('temporaryUploadUrl')
             ->once()
-            ->with('wadi-alain-archive/العقود/uuid.pdf', 'application/pdf')
+            ->with('wadi-alain-archive/objects/2026/12/uuid.pdf', 'application/pdf')
             ->andReturn([
-                'url' => 'https://wadi-bucket.s3.amazonaws.com/wadi-alain-archive/%D8%A7%D9%84%D8%B9%D9%82%D9%88%D8%AF/uuid.pdf?sig=1',
+                'url' => 'https://wadi-bucket.s3.amazonaws.com/wadi-alain-archive/objects/2026/12/uuid.pdf?sig=1',
                 'headers' => ['Content-Type' => 'application/pdf'],
                 'expires_in_seconds' => 900,
                 'expires_at' => '2026-12-09T22:30:00+00:00',
             ]);
         $fileRepo->shouldNotReceive('create');
 
-        $presigned = (new GeneratePresignedUploadUrlsAction($folderRepo, $cloudStorage))
+        $presigned = (new GeneratePresignedUploadUrlsAction($folderRepo, $cloudStorage, presignTicketStore: $ticketStore))
             ->execute(new PresignArchiveUploadsDTO(
                 folderId: 10,
                 files: [new PresignArchiveFileItemDTO('contract.pdf', 'application/pdf', 2048)],
             ), $uploader);
 
-        $this->assertSame('wadi-alain-archive/العقود/uuid.pdf', $presigned['files'][0]['storage_key']);
+        $this->assertSame('wadi-alain-archive/objects/2026/12/uuid.pdf', $presigned['files'][0]['storage_key']);
         $this->assertSame('PUT', $presigned['files'][0]['method']);
 
-        // 2. Confirm rejects storage_key outside folder prefix
-        $confirmAction = new ConfirmPresignedUploadsAction($folderRepo, $fileRepo, $cloudStorage, $logger, $cache);
+        // 2. Confirm rejects storage_key without valid presign ticket for this folder
+        $confirmAction = new ConfirmPresignedUploadsAction($folderRepo, $fileRepo, $cloudStorage, $logger, $cache, presignTicketStore: $ticketStore);
 
         $folderRepo->shouldReceive('findById')->once()->with(10)->andReturn($folder);
-        $folderRepo->shouldReceive('resolveAncestorChain')->once()->with($folder)->andReturn([
-            ['id' => 1, 'name' => 'wadi-alain-archive'],
-            ['id' => 10, 'name' => 'العقود'],
-        ]);
-        $cloudStorage->shouldReceive('buildFolderS3Path')
-            ->once()
-            ->with(['wadi-alain-archive', 'العقود'])
-            ->andReturn('wadi-alain-archive/العقود');
         $cloudStorage->shouldReceive('bucketName')->once()->andReturn('wadi-bucket');
+        $fileRepo->shouldReceive('existsByStorageKey')->once()->with('other-folder/uuid.pdf')->andReturn(false);
 
         try {
             $confirmAction->execute(new ConfirmArchiveUploadsDTO(
@@ -306,21 +303,13 @@ class ArchiveActionsAndJobTest extends TestCase
 
         // 3. Confirm rejects when object is missing on S3
         $folderRepo->shouldReceive('findById')->once()->with(10)->andReturn($folder);
-        $folderRepo->shouldReceive('resolveAncestorChain')->once()->with($folder)->andReturn([
-            ['id' => 1, 'name' => 'wadi-alain-archive'],
-            ['id' => 10, 'name' => 'العقود'],
-        ]);
-        $cloudStorage->shouldReceive('buildFolderS3Path')
-            ->once()
-            ->with(['wadi-alain-archive', 'العقود'])
-            ->andReturn('wadi-alain-archive/العقود');
         $cloudStorage->shouldReceive('bucketName')->once()->andReturn('wadi-bucket');
-        $fileRepo->shouldReceive('existsByStorageKey')->once()->with('wadi-alain-archive/العقود/uuid.pdf')->andReturn(false);
+        $fileRepo->shouldReceive('existsByStorageKey')->once()->with('wadi-alain-archive/objects/2026/12/uuid.pdf')->andReturn(false);
         $cloudStorage->shouldReceive('inspectCloudObjects')
             ->once()
-            ->with(['wadi-alain-archive/العقود/uuid.pdf'])
+            ->with(['wadi-alain-archive/objects/2026/12/uuid.pdf'])
             ->andReturn([
-                'wadi-alain-archive/العقود/uuid.pdf' => [
+                'wadi-alain-archive/objects/2026/12/uuid.pdf' => [
                     'exists' => false,
                     'size' => 0,
                     'mime_type' => null,
@@ -330,19 +319,19 @@ class ArchiveActionsAndJobTest extends TestCase
         try {
             $confirmAction->execute(new ConfirmArchiveUploadsDTO(
                 folderId: 10,
-                files: [new ConfirmArchiveFileItemDTO('wadi-alain-archive/العقود/uuid.pdf', 'contract.pdf', 'application/pdf', 1024)],
+                files: [new ConfirmArchiveFileItemDTO('wadi-alain-archive/objects/2026/12/uuid.pdf', 'contract.pdf', 'application/pdf', 1024)],
             ), $uploader);
             $this->fail('Expected ArchiveObjectNotUploadedException');
         } catch (ArchiveObjectNotUploadedException $e) {
             $this->assertSame(422, $e->getCode());
         }
 
-        // 4. Valid confirm verifies S3 size, saves DB record as uploaded, clears cache, logs archive activity
+        // 4. Valid confirm verifies S3 size, saves DB record as uploaded, clears cache, consumes ticket, logs archive activity
         $savedFile = new File;
         $savedFile->forceFill([
             'id' => 55,
             'original_name' => 'contract.pdf',
-            'storage_key' => 'wadi-alain-archive/العقود/uuid.pdf',
+            'storage_key' => 'wadi-alain-archive/objects/2026/12/uuid.pdf',
             'bucket' => 'wadi-bucket',
             'mime_type' => 'application/pdf',
             'extension' => 'pdf',
@@ -353,21 +342,13 @@ class ArchiveActionsAndJobTest extends TestCase
         ]);
 
         $folderRepo->shouldReceive('findById')->once()->with(10)->andReturn($folder);
-        $folderRepo->shouldReceive('resolveAncestorChain')->once()->with($folder)->andReturn([
-            ['id' => 1, 'name' => 'wadi-alain-archive'],
-            ['id' => 10, 'name' => 'العقود'],
-        ]);
-        $cloudStorage->shouldReceive('buildFolderS3Path')
-            ->once()
-            ->with(['wadi-alain-archive', 'العقود'])
-            ->andReturn('wadi-alain-archive/العقود');
         $cloudStorage->shouldReceive('bucketName')->once()->andReturn('wadi-bucket');
-        $fileRepo->shouldReceive('existsByStorageKey')->once()->with('wadi-alain-archive/العقود/uuid.pdf')->andReturn(false);
+        $fileRepo->shouldReceive('existsByStorageKey')->once()->with('wadi-alain-archive/objects/2026/12/uuid.pdf')->andReturn(false);
         $cloudStorage->shouldReceive('inspectCloudObjects')
             ->once()
-            ->with(['wadi-alain-archive/العقود/uuid.pdf'])
+            ->with(['wadi-alain-archive/objects/2026/12/uuid.pdf'])
             ->andReturn([
-                'wadi-alain-archive/العقود/uuid.pdf' => [
+                'wadi-alain-archive/objects/2026/12/uuid.pdf' => [
                     'exists' => true,
                     'size' => 4096,
                     'mime_type' => 'application/pdf',
@@ -377,7 +358,7 @@ class ArchiveActionsAndJobTest extends TestCase
             ->once()
             ->with([
                 'original_name' => 'contract.pdf',
-                'storage_key' => 'wadi-alain-archive/العقود/uuid.pdf',
+                'storage_key' => 'wadi-alain-archive/objects/2026/12/uuid.pdf',
                 'bucket' => 'wadi-bucket',
                 'mime_type' => 'application/pdf',
                 'extension' => 'pdf',
@@ -396,12 +377,13 @@ class ArchiveActionsAndJobTest extends TestCase
 
         $confirmed = $confirmAction->execute(new ConfirmArchiveUploadsDTO(
             folderId: 10,
-            files: [new ConfirmArchiveFileItemDTO('wadi-alain-archive/العقود/uuid.pdf', 'contract.pdf', 'application/pdf', 1024)],
+            files: [new ConfirmArchiveFileItemDTO('wadi-alain-archive/objects/2026/12/uuid.pdf', 'contract.pdf', 'application/pdf', 1024)],
         ), $uploader);
 
         $this->assertCount(1, $confirmed);
         $this->assertSame(4096, $confirmed->first()->size);
         $this->assertSame(File::STATUS_UPLOADED, $confirmed->first()->status);
+        $this->assertNull($ticketStore->find('wadi-alain-archive/objects/2026/12/uuid.pdf'));
     }
 
     public function test_move_folder_action_protects_root_and_department_folders_and_prevents_cycles(): void
@@ -543,14 +525,11 @@ class ArchiveActionsAndJobTest extends TestCase
 
         $folderRepo->shouldReceive('findById')->once()->with(1)->andReturn($root);
         $folderRepo->shouldReceive('existsSiblingWithName')->once()->with('main-org-archive', null, 1)->andReturn(false);
-        $folderRepo->shouldReceive('collectSubtreeFolderIds')->once()->with(1)->andReturn([1]);
-        $fileRepo->shouldReceive('hasInFlightUploadsInFolders')->once()->with([1])->andReturn(false);
         $folderRepo->shouldReceive('resolveAncestorChain')->once()->with($root)->andReturn([['id' => 1, 'name' => 'wadi-alain-archive']]);
         $cloudStorage->shouldReceive('buildFolderS3Path')->once()->with(['wadi-alain-archive'])->andReturn('wadi-alain-archive');
         $folderRepo->shouldReceive('updateName')->once()->with($root, 'main-org-archive')->andReturn($renamedRoot);
         $folderRepo->shouldReceive('resolveAncestorChain')->once()->with($renamedRoot)->andReturn([['id' => 1, 'name' => 'main-org-archive']]);
         $cloudStorage->shouldReceive('buildFolderS3Path')->once()->with(['main-org-archive'])->andReturn('main-org-archive');
-        $cloudStorage->shouldReceive('isCloudConfigured')->once()->andReturn(false);
         $cache->shouldReceive('clear')->once();
         $logger->shouldReceive('record')->once();
 
@@ -760,40 +739,24 @@ class ArchiveActionsAndJobTest extends TestCase
             $this->assertSame(422, $e->getCode());
         }
 
-        // 3. Valid move relocates both storage_key and thumbnail_key on S3 synchronously and updates DB
+        // 3. Valid move updates DB folder_id only while keeping immutable storage_key and thumbnail_key untouched
         $movedFile = clone $imageFile;
         $movedFile->forceFill([
             'folder_id' => 11,
-            'storage_key' => 'wadi-alain-archive/الأرشيف/uuid-1.jpg',
-            'thumbnail_key' => 'wadi-alain-archive/الأرشيف/thumbnails/uuid-1.webp',
+            'storage_key' => 'wadi-alain-archive/العقود/uuid-1.jpg',
+            'thumbnail_key' => 'wadi-alain-archive/العقود/thumbnails/uuid-1.webp',
         ]);
 
         $folderRepo->shouldReceive('findById')->once()->with(11)->andReturn($targetFolder);
         $fileRepo->shouldReceive('findById')->once()->with(60)->andReturn($imageFile);
         $fileRepo->shouldReceive('existsWithNameInFolder')->once()->with('scan.jpg', 11, 60)->andReturn(false);
-        $folderRepo->shouldReceive('resolveAncestorChain')->once()->with($targetFolder)->andReturn([
-            ['id' => 1, 'name' => 'wadi-alain-archive'],
-            ['id' => 11, 'name' => 'الأرشيف'],
-        ]);
-        $cloudStorage->shouldReceive('isCloudConfigured')->once()->andReturn(true);
-        $cloudStorage->shouldReceive('ensureFolderOnCloud')->once()->with(['wadi-alain-archive', 'الأرشيف'])->andReturn('wadi-alain-archive/الأرشيف');
-        $cloudStorage->shouldReceive('generateThumbnailStorageKey')
-            ->once()
-            ->with('wadi-alain-archive/الأرشيف/uuid-1.jpg')
-            ->andReturn('wadi-alain-archive/الأرشيف/thumbnails/uuid-1.webp');
-        $cloudStorage->shouldReceive('moveObjectOnCloud')
-            ->once()
-            ->with('wadi-alain-archive/العقود/uuid-1.jpg', 'wadi-alain-archive/الأرشيف/uuid-1.jpg');
-        $cloudStorage->shouldReceive('moveObjectOnCloud')
-            ->once()
-            ->with('wadi-alain-archive/العقود/thumbnails/uuid-1.webp', 'wadi-alain-archive/الأرشيف/thumbnails/uuid-1.webp');
         $fileRepo->shouldReceive('moveFile')
             ->once()
             ->with(
                 $imageFile,
                 11,
-                'wadi-alain-archive/الأرشيف/uuid-1.jpg',
-                'wadi-alain-archive/الأرشيف/thumbnails/uuid-1.webp',
+                'wadi-alain-archive/العقود/uuid-1.jpg',
+                'wadi-alain-archive/العقود/thumbnails/uuid-1.webp',
             )
             ->andReturn($movedFile);
         $cache->shouldReceive('clear')->once();
@@ -801,7 +764,8 @@ class ArchiveActionsAndJobTest extends TestCase
 
         $results = $action->execute(new MoveFilesDTO(fileIds: [60], targetFolderId: 11), $actor);
         $this->assertCount(1, $results);
-        $this->assertSame('wadi-alain-archive/الأرشيف/uuid-1.jpg', $results->first()->storage_key);
+        $this->assertSame('wadi-alain-archive/العقود/uuid-1.jpg', $results->first()->storage_key);
+        $this->assertSame(11, $results->first()->folder_id);
     }
 
     public function test_confirm_inspects_multiple_files_and_thumbnails_in_single_batch_call(): void
@@ -822,22 +786,18 @@ class ArchiveActionsAndJobTest extends TestCase
         $logger = Mockery::mock(ActivityLoggerInterface::class);
         $cache = Mockery::mock(ResponseCacheInvalidatorInterface::class);
 
-        $confirmAction = new ConfirmPresignedUploadsAction($folderRepo, $fileRepo, $cloudStorage, $logger, $cache);
+        $ticketStore = new ArchivePresignTicketStore(new CacheRepository(new ArrayStore));
+        $confirmAction = new ConfirmPresignedUploadsAction($folderRepo, $fileRepo, $cloudStorage, $logger, $cache, presignTicketStore: $ticketStore);
 
         $folderRepo->shouldReceive('findById')->once()->with(10)->andReturn($folder);
-        $folderRepo->shouldReceive('resolveAncestorChain')->once()->with($folder)->andReturn([
-            ['id' => 1, 'name' => 'wadi-alain-archive'],
-            ['id' => 10, 'name' => 'العقود'],
-        ]);
-        $cloudStorage->shouldReceive('buildFolderS3Path')
-            ->once()
-            ->with(['wadi-alain-archive', 'العقود'])
-            ->andReturn('wadi-alain-archive/العقود');
         $cloudStorage->shouldReceive('bucketName')->once()->andReturn('wadi-bucket');
 
-        $imgKey = 'wadi-alain-archive/العقود/photo.png';
-        $thumbKey = 'wadi-alain-archive/العقود/thumbnails/photo.webp';
-        $pdfKey = 'wadi-alain-archive/العقود/doc.pdf';
+        $imgKey = 'wadi-alain-archive/objects/2026/12/photo.png';
+        $thumbKey = 'wadi-alain-archive/thumbnails/2026/12/photo.webp';
+        $pdfKey = 'wadi-alain-archive/objects/2026/12/doc.pdf';
+
+        $ticketStore->issue($imgKey, 10, $thumbKey, 'image/png', 15);
+        $ticketStore->issue($pdfKey, 10, null, 'application/pdf', 15);
 
         $fileRepo->shouldReceive('existsByStorageKey')->once()->with($imgKey)->andReturn(false);
         $fileRepo->shouldReceive('existsByStorageKey')->once()->with($pdfKey)->andReturn(false);

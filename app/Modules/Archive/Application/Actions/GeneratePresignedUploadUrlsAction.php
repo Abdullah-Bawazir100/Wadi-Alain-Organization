@@ -4,6 +4,7 @@ namespace App\Modules\Archive\Application\Actions;
 
 use App\Models\User;
 use App\Modules\Archive\Application\DTOs\PresignArchiveUploadsDTO;
+use App\Modules\Archive\Application\Services\ArchivePresignTicketStore;
 use App\Modules\Archive\Domain\Contracts\ArchiveCloudStorageInterface;
 use App\Modules\Archive\Domain\Exceptions\ArchiveStorageException;
 use App\Modules\Archive\Domain\Exceptions\FolderNotFoundException;
@@ -18,6 +19,7 @@ class GeneratePresignedUploadUrlsAction
         private readonly FolderRepositoryInterface $folderRepository,
         private readonly ArchiveCloudStorageInterface $cloudStorage,
         private readonly ArchiveFolderAccessGuard $accessGuard = new ArchiveFolderAccessGuard,
+        private readonly ArchivePresignTicketStore $presignTicketStore = new ArchivePresignTicketStore,
     ) {}
 
     /**
@@ -76,6 +78,7 @@ class GeneratePresignedUploadUrlsAction
             $signed = $this->cloudStorage->temporaryUploadUrl($storageKey, $cleanMime);
 
             $thumbnail = null;
+            $thumbnailKey = null;
 
             if (ArchiveImageThumbnailGenerator::isThumbnailableImage($cleanExtension, $cleanMime)) {
                 $thumbnailKey = $this->cloudStorage->generateThumbnailStorageKey($storageKey);
@@ -89,6 +92,15 @@ class GeneratePresignedUploadUrlsAction
                     'expires_at' => $signedThumb['expires_at'],
                 ];
             }
+
+            $ticketTtlMinutes = max(15, (int) ceil($signed['expires_in_seconds'] / 60) + 10);
+            $this->presignTicketStore->issue(
+                storageKey: $storageKey,
+                folderId: (int) $folder->id,
+                thumbnailKey: $thumbnailKey,
+                mimeType: $cleanMime,
+                ttlMinutes: $ticketTtlMinutes,
+            );
 
             $presignedFiles[] = [
                 'original_name' => $item->originalName,

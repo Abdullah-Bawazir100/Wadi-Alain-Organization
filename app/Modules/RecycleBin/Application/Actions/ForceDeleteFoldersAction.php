@@ -98,22 +98,9 @@ class ForceDeleteFoldersAction
 
         /** @var list<int> $allBottomUpFolderIds */
         $allBottomUpFolderIds = [];
-        /** @var list<array{folder: Folder, s3_path: string}> $directoriesToCheck */
-        $directoriesToCheck = [];
 
         foreach ($topTargetIds as $topId) {
             array_push($allBottomUpFolderIds, ...$bottomUpById[$topId]);
-
-            $targetFolder = $foldersById[$topId];
-            $chain = $this->recycleBinRepository->resolveAncestorModels($targetFolder);
-            $s3Path = $this->cloudStorage->buildFolderS3Path(
-                array_map(static fn (Folder $node): string => (string) $node->name, $chain)
-            );
-
-            $directoriesToCheck[] = [
-                'folder' => $targetFolder,
-                's3_path' => $s3Path,
-            ];
         }
 
         $allBottomUpFolderIds = array_values(array_unique($allBottomUpFolderIds));
@@ -133,18 +120,10 @@ class ForceDeleteFoldersAction
             }
         }
 
-        // Step 1: Purge AWS S3 objects & unshared directory prefixes FIRST so S3 storage is genuinely freed
+        // Step 1: Purge AWS S3 objects FIRST so S3 storage is genuinely freed
         // before database records disappear (if S3 fails, nothing is wiped from DB and user can retry).
         if ($this->cloudStorage->isCloudConfigured()) {
             $this->cloudStorage->deleteObjectsOnCloud($s3Keys);
-
-            foreach ($directoriesToCheck as $dirInfo) {
-                $parentId = $dirInfo['folder']->parent_id !== null ? (int) $dirInfo['folder']->parent_id : null;
-
-                if (! $this->support->activeSiblingSharesS3Path($parentId, $dirInfo['s3_path'])) {
-                    $this->cloudStorage->deleteDirectoryOnCloud($dirInfo['s3_path']);
-                }
-            }
         }
 
         // Step 2: Permanently delete files and folders bottom-up from the database.

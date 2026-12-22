@@ -102,7 +102,6 @@ class RestoreFoldersAction
 
         /** @var list<Folder> $restoredFolders */
         $restoredFolders = [];
-        $cloudConfigured = $this->cloudStorage->isCloudConfigured();
 
         foreach ($uniqueIds as $folderId) {
             $freshTrashed = $this->recycleBinRepository->findTrashedFolderById($folderId);
@@ -123,12 +122,6 @@ class RestoreFoldersAction
 
             $this->support->restoreTrashedAncestors($parentId, $dto->onConflict, $actor);
 
-            // Re-read ancestor names after ancestor restoration (in case an ancestor was auto-renamed).
-            $oldChainNames = array_map(
-                static fn (Folder $node): string => (string) $node->name,
-                $this->recycleBinRepository->resolveAncestorModels($freshTrashed)
-            );
-            $oldS3Path = $this->cloudStorage->buildFolderS3Path($oldChainNames);
             $oldName = (string) $freshTrashed->name;
 
             $resolvedName = null;
@@ -151,25 +144,6 @@ class RestoreFoldersAction
                 includeContents: $dto->includeContents,
                 cascadeFolderIds: $cascadeIds,
             );
-
-            if ($cloudConfigured) {
-                foreach ($cascadeIds as $cascadeId) {
-                    $node = $this->folderRepository->findById($cascadeId);
-
-                    if ($node !== null) {
-                        $nodeChain = $this->folderRepository->resolveAncestorChain($node);
-                        $this->cloudStorage->ensureFolderOnCloud(array_column($nodeChain, 'name'));
-                    }
-                }
-
-                $newChain = $this->folderRepository->resolveAncestorChain($restored);
-                $newS3Path = $this->cloudStorage->buildFolderS3Path(array_column($newChain, 'name'));
-
-                if ($resolvedName !== null && $oldS3Path !== $newS3Path) {
-                    $subtreeWithTrashed = $this->folderRepository->collectSubtreeFolderIdsWithTrashed((int) $restored->id);
-                    $this->support->relocateFolderSubtreeObjectsOnS3($oldS3Path, $newS3Path, $subtreeWithTrashed, $parentId);
-                }
-            }
 
             $this->support->attachFolderMetadata($restored);
             $restoredFolders[] = $restored;

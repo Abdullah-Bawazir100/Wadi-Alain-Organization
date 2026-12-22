@@ -129,18 +129,33 @@ class S3ArchiveCloudStorage implements ArchiveCloudStorageInterface
 
     public function generateFileStorageKey(array $ancestorNames, ?string $extension = null): string
     {
-        $folderPath = $this->buildFolderS3Path($ancestorNames);
+        $root = $this->rootFolder();
+        $datePrefix = now()->format('Y/m');
         $cleanExt = $extension !== null ? ltrim(strtolower(trim($extension)), '.') : '';
         $filename = $cleanExt !== ''
             ? Str::uuid()->toString().'.'.$cleanExt
             : Str::uuid()->toString();
 
-        return "{$folderPath}/{$filename}";
+        return "{$root}/objects/{$datePrefix}/{$filename}";
     }
 
     public function generateThumbnailStorageKey(string $originalStorageKey): string
     {
         $normalized = ltrim(trim($originalStorageKey), '/');
+
+        if (preg_match('#^(.+)/objects/(\d{4}/\d{2})/([^/]+)$#', $normalized, $matches) === 1) {
+            $root = $matches[1];
+            $datePrefix = $matches[2];
+            $basename = $matches[3];
+            $stem = (string) pathinfo($basename, PATHINFO_FILENAME);
+
+            if ($stem === '') {
+                $stem = Str::uuid()->toString();
+            }
+
+            return "{$root}/thumbnails/{$datePrefix}/{$stem}.webp";
+        }
+
         $lastSlash = strrpos($normalized, '/');
         $directory = $lastSlash !== false ? substr($normalized, 0, $lastSlash) : '';
         $basename = $lastSlash !== false ? substr($normalized, $lastSlash + 1) : $normalized;

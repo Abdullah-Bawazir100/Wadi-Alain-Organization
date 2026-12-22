@@ -12,8 +12,8 @@ use App\Modules\RecycleBin\Domain\Exceptions\RestoreConflictException;
 use App\Modules\RecycleBin\Domain\Repositories\RecycleBinRepositoryInterface;
 
 /**
- * Shared path enrichment, ancestor auto-restoration, conflict resolution,
- * and AWS S3 synchronization helpers for Recycle Bin operations.
+ * Shared path enrichment, ancestor auto-restoration, and conflict resolution helpers
+ * for Recycle Bin operations.
  */
 class RecycleBinSupportService
 {
@@ -135,11 +135,6 @@ class RecycleBinSupportService
 
             $ancestorParentId = $ancestor->parent_id !== null ? (int) $ancestor->parent_id : null;
             $oldName = (string) $ancestor->name;
-            $oldChainNames = array_map(
-                static fn (Folder $node): string => (string) $node->name,
-                $this->recycleBinRepository->resolveAncestorModels($ancestor)
-            );
-            $oldS3Path = $this->cloudStorage->buildFolderS3Path($oldChainNames);
 
             $resolvedName = null;
 
@@ -147,19 +142,7 @@ class RecycleBinSupportService
                 $resolvedName = $this->resolveUniqueFolderName($oldName, $ancestorParentId, (int) $ancestor->id);
             }
 
-            $restoredAncestor = $this->recycleBinRepository->restoreSingleFolderOnly($ancestor, $resolvedName);
-
-            $newChain = $this->folderRepository->resolveAncestorChain($restoredAncestor);
-            $newS3Path = $this->cloudStorage->buildFolderS3Path(array_column($newChain, 'name'));
-
-            if ($this->cloudStorage->isCloudConfigured()) {
-                $this->cloudStorage->ensureFolderOnCloud(array_column($newChain, 'name'));
-
-                if ($resolvedName !== null && $oldS3Path !== $newS3Path) {
-                    $subtreeIds = $this->folderRepository->collectSubtreeFolderIdsWithTrashed((int) $restoredAncestor->id);
-                    $this->relocateFolderSubtreeObjectsOnS3($oldS3Path, $newS3Path, $subtreeIds, $ancestorParentId);
-                }
-            }
+            $this->recycleBinRepository->restoreSingleFolderOnly($ancestor, $resolvedName);
         }
     }
 
@@ -196,86 +179,5 @@ class RecycleBinSupportService
         } while ($this->fileRepository->existsWithNameInFolder($candidate, $folderId, $excludeFileId));
 
         return $candidate;
-    }
-
-    /**
-     * Move S3 files & companion thumbnails belonging to specific folder IDs from old prefix to new prefix,
-     * cleaning the old S3 directory ONLY when no active sibling folder shares that S3 prefix.
-     *
-     * @param  list<int>  $folderIds
-     */
-    public function relocateFolderSubtreeObjectsOnS3(
-        string $oldS3Path,
-        string $newS3Path,
-        array $folderIds,
-        ?int $parentId,
-    ): void {
-        if (! $this->cloudStorage->isCloudConfigured()) {
-            return;
-        }
-
-        $oldPrefix = rtrim($oldS3Path, '/').'/';
-        $newPrefix = rtrim($newS3Path, '/').'/';
-
-        if ($oldPrefix === $newPrefix) {
-            return;
-        }
-
-        $files = $this->recycleBinRepository->getAllFilesInFoldersWithTrashed($folderIds);
-
-        foreach ($files as $file) {
-            if (! str_starts_with($file->storage_key, $oldPrefix)) {
-                continue;
-            }
-
-            $relativeSuffix = substr($file->storage_key, strlen($oldPrefix));
-            $newStorageKey = $newPrefix.$relativeSuffix;
-
-            $this->cloudStorage->moveObjectOnCloud($file->storage_key, $newStorageKey);
-            $this->fileRepository->updateStorageKey((int) $file->id, $newStorageKey);
-
-            if (
-                $file->thumbnail_key !== null
-                && str_starts_with($file->thumbnail_key, $oldPrefix)
-            ) {
-                $thumbRelativeSuffix = substr($file->thumbnail_key, strlen($oldPrefix));
-                $newThumbnailKey = $newPrefix.$thumbRelativeSuffix;
-
-                $this->cloudStorage->moveObjectOnCloud($file->thumbnail_key, $newThumbnailKey);
-                $this->fileRepository->updateThumbnailKey((int) $file->id, $newThumbnailKey);
-            }
-        }
-
-        if (! $this->activeSiblingSharesS3Path($parentId, $oldS3Path)) {
-            $this->cloudStorage->deleteDirectoryOnCloud($oldS3Path);
-        }
-    }
-
-    public function activeSiblingSharesS3Path(?int $parentId, string $targetS3Path): bool
-    {
-        if ($parentId === null) {
-            return false;
-        }
-
-        $parent = $this->recycleBinRepository->findFolderIncludingTrashed($parentId);
-
-        if ($parent === null) {
-            return false;
-        }
-
-        $parentChainNames = array_map(
-            static fn (Folder $node): string => (string) $node->name,
-            $this->recycleBinRepository->resolveAncestorModels($parent)
-        );
-
-        $activeSiblingNames = $this->recycleBinRepository->getActiveSiblingNames($parentId);
-
-        foreach ($activeSiblingNames as $siblingName) {
-            if ($this->cloudStorage->buildFolderS3Path([...$parentChainNames, $siblingName]) === $targetS3Path) {
-                return true;
-            }
-        }
-
-        return false;
     }
 }

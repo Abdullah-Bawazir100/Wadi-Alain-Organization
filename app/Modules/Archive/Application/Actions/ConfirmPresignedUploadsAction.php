@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Modules\Archive\Application\DTOs\ConfirmArchiveFileItemDTO;
 use App\Modules\Archive\Application\DTOs\ConfirmArchiveUploadsDTO;
 use App\Modules\Archive\Application\Jobs\GenerateArchiveFileThumbnailJob;
+use App\Modules\Archive\Application\Services\ArchivePresignTicketStore;
 use App\Modules\Archive\Domain\Contracts\ArchiveCloudStorageInterface;
 use App\Modules\Archive\Domain\Exceptions\ArchiveObjectNotUploadedException;
 use App\Modules\Archive\Domain\Exceptions\ArchiveStorageException;
@@ -36,6 +37,7 @@ class ConfirmPresignedUploadsAction
         private readonly ActivityLoggerInterface $activityLogger,
         private readonly ResponseCacheInvalidatorInterface $cacheInvalidator,
         private readonly ArchiveFolderAccessGuard $accessGuard = new ArchiveFolderAccessGuard,
+        private readonly ArchivePresignTicketStore $presignTicketStore = new ArchivePresignTicketStore,
     ) {}
 
     /**
@@ -61,11 +63,9 @@ class ConfirmPresignedUploadsAction
 
         $this->accessGuard->assertCanAccessFolder($actor, $folder);
 
-        $breadcrumbs = $this->folderRepository->resolveAncestorChain($folder);
-        $expectedPrefix = rtrim($this->cloudStorage->buildFolderS3Path(array_column($breadcrumbs, 'name')), '/').'/';
         $bucket = $this->cloudStorage->bucketName();
 
-        $validatedPayloads = $this->verifyAllItems($dto->files, $expectedPrefix);
+        $validatedPayloads = $this->verifyAllItems($dto->files, (int) $folder->id);
 
         $persist = function () use ($validatedPayloads, $bucket, $folder, $actor): Collection {
             $savedFiles = collect();
@@ -98,6 +98,10 @@ class ConfirmPresignedUploadsAction
         $createdFiles = (function_exists('app') && app()->bound('db'))
             ? DB::transaction($persist)
             : $persist();
+
+        foreach ($validatedPayloads as $payload) {
+            $this->presignTicketStore->consume($payload['storage_key']);
+        }
 
         $this->cacheInvalidator->clear();
 
@@ -143,7 +147,7 @@ class ConfirmPresignedUploadsAction
      *     size: int
      * }>
      */
-    private function verifyAllItems(array $items, string $expectedPrefix): array
+    private function verifyAllItems(array $items, int $folderId): array
     {
         $seenKeys = [];
         $prepared = [];
@@ -152,14 +156,31 @@ class ConfirmPresignedUploadsAction
         foreach ($items as $item) {
             $storageKey = ltrim(trim($item->storageKey), '/');
 
-            $this->assertValidStorageKey($storageKey, $expectedPrefix, $seenKeys);
+            if (
+                $storageKey === ''
+                || str_contains($storageKey, '\\')
+                || str_contains($storageKey, '..')
+            ) {
+                throw new InvalidArchiveStorageKeyException;
+            }
+
+            if (isset($seenKeys[$storageKey])) {
+                throw new DuplicateArchiveStorageKeyException('لا يمكن إرسال نفس مفتاح التخزين storage_key أكثر من مرة في نفس الطلب.');
+            }
+
             $seenKeys[$storageKey] = true;
 
             if ($this->fileRepository->existsByStorageKey($storageKey)) {
                 throw new DuplicateArchiveStorageKeyException;
             }
 
-            $candidateThumbnailKey = $this->normalizeCandidateThumbnailKey($item->thumbnailKey, $expectedPrefix);
+            $ticket = $this->presignTicketStore->find($storageKey);
+
+            if ($ticket === null || (int) $ticket['folder_id'] !== $folderId) {
+                throw new InvalidArchiveStorageKeyException;
+            }
+
+            $candidateThumbnailKey = $this->normalizeCandidateThumbnailKey($item->thumbnailKey, $ticket['thumbnail_key']);
             $keysToInspect[] = $storageKey;
 
             if ($candidateThumbnailKey !== null) {
@@ -225,56 +246,23 @@ class ConfirmPresignedUploadsAction
         return $verified;
     }
 
-    private function normalizeCandidateThumbnailKey(?string $rawThumbnailKey, string $expectedPrefix): ?string
+    private function normalizeCandidateThumbnailKey(?string $rawThumbnailKey, ?string $expectedThumbnailKey): ?string
     {
-        if ($rawThumbnailKey === null) {
+        if ($rawThumbnailKey === null || $expectedThumbnailKey === null) {
             return null;
         }
 
         $thumbnailKey = ltrim(trim($rawThumbnailKey), '/');
-        $thumbnailPrefix = $expectedPrefix.'thumbnails/';
 
         if (
             $thumbnailKey === ''
             || str_contains($thumbnailKey, '\\')
             || str_contains($thumbnailKey, '..')
-            || ! str_starts_with($thumbnailKey, $thumbnailPrefix)
-            || ! str_ends_with(strtolower($thumbnailKey), '.webp')
+            || $thumbnailKey !== $expectedThumbnailKey
         ) {
-            return null;
-        }
-
-        $relativeThumb = substr($thumbnailKey, strlen($thumbnailPrefix));
-
-        if ($relativeThumb === '' || str_contains($relativeThumb, '/')) {
             return null;
         }
 
         return $thumbnailKey;
-    }
-
-    /**
-     * @param  array<string, true>  $seenKeys
-     */
-    private function assertValidStorageKey(string $storageKey, string $expectedPrefix, array $seenKeys): void
-    {
-        if (
-            $storageKey === ''
-            || str_contains($storageKey, '\\')
-            || str_contains($storageKey, '..')
-            || ! str_starts_with($storageKey, $expectedPrefix)
-        ) {
-            throw new InvalidArchiveStorageKeyException;
-        }
-
-        $relativeObject = substr($storageKey, strlen($expectedPrefix));
-
-        if ($relativeObject === '' || str_contains($relativeObject, '/')) {
-            throw new InvalidArchiveStorageKeyException;
-        }
-
-        if (isset($seenKeys[$storageKey])) {
-            throw new DuplicateArchiveStorageKeyException('لا يمكن إرسال نفس مفتاح التخزين storage_key أكثر من مرة في نفس الطلب.');
-        }
     }
 }

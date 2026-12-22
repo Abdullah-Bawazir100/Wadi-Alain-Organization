@@ -29,12 +29,15 @@ interface ArchiveCloudStorageInterface
     public function ensureFolderOnCloud(array $ancestorNames): string;
 
     /**
+     * Generate an immutable, date-partitioned S3 object key decoupled from folder names/hierarchy.
+     *
      * @param  list<string>  $ancestorNames
      */
     public function generateFileStorageKey(array $ancestorNames, ?string $extension = null): string;
 
     /**
-     * Derive the companion private WebP thumbnail key under `<folder>/thumbnails/<uuid>.webp`.
+     * Derive the companion private WebP thumbnail key (immutable path for `objects/` keys,
+     * legacy `<folder>/thumbnails/<stem>.webp` for older keys).
      */
     public function generateThumbnailStorageKey(string $originalStorageKey): string;
 
