@@ -1,5 +1,6 @@
 <?php
 
+use App\Shared\Mail\Gateways\GmailSmtpEmailGateway;
 use App\Shared\Mail\Gateways\LaravelMailEmailGateway;
 use App\Shared\Mail\Gateways\ResendEmailGateway;
 
@@ -14,7 +15,7 @@ return [
     | Switching email providers later only requires changing EMAIL_SERVICE_DRIVER
     | or adding a new driver implementing EmailGatewayInterface below.
     |
-    | Supported out-of-the-box: "resend", "laravel_mail"
+    | Supported out-of-the-box: "resend", "gmail_smtp", "laravel_mail"
     |
     */
 
@@ -22,6 +23,7 @@ return [
 
     'drivers' => [
         'resend' => ResendEmailGateway::class,
+        'gmail_smtp' => GmailSmtpEmailGateway::class,
         'laravel_mail' => LaravelMailEmailGateway::class,
     ],
 
@@ -34,6 +36,20 @@ return [
     'from' => [
         'address' => env('MAIL_FROM_ADDRESS', 'onboarding@resend.dev'),
         'name' => env('MAIL_FROM_NAME', 'مؤسسة وادي العين للتنمية الاجتماعية'),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Gmail SMTP Configuration (Isolated from Resend)
+    |--------------------------------------------------------------------------
+    */
+
+    'gmail_smtp' => [
+        'mailer' => (string) env('GMAIL_SMTP_MAILER', 'gmail_smtp'),
+        'from' => [
+            'address' => env('GMAIL_SMTP_FROM_ADDRESS', env('GMAIL_SMTP_USERNAME')),
+            'name' => env('GMAIL_SMTP_FROM_NAME', env('MAIL_FROM_NAME', 'مؤسسة وادي العين للتنمية الاجتماعية')),
+        ],
     ],
 
     /*
