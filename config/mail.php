@@ -39,14 +39,25 @@ return [
 
         'smtp' => [
             'transport' => 'smtp',
-            'scheme' => env('MAIL_SCHEME'),
+            'scheme' => env('MAIL_SCHEME') ?: null,
             'url' => env('MAIL_URL'),
             'host' => env('MAIL_HOST', '127.0.0.1'),
-            'port' => env('MAIL_PORT', 2525),
+            'port' => (int) env('MAIL_PORT', 2525),
             'username' => env('MAIL_USERNAME'),
             'password' => env('MAIL_PASSWORD'),
-            'timeout' => null,
-            'local_domain' => env('MAIL_EHLO_DOMAIN', parse_url((string) env('APP_URL', 'http://localhost'), PHP_URL_HOST)),
+            'timeout' => (int) env('MAIL_TIMEOUT', 15),
+            'local_domain' => env('MAIL_EHLO_DOMAIN') ?: (parse_url((string) env('APP_URL', 'http://localhost'), PHP_URL_HOST) ?: 'localhost'),
+        ],
+
+        'gmail_smtp' => [
+            'transport' => 'smtp',
+            'scheme' => env('GMAIL_SMTP_SCHEME', 'smtp') ?: null,
+            'host' => env('GMAIL_SMTP_HOST', 'smtp.gmail.com'),
+            'port' => (int) env('GMAIL_SMTP_PORT', 587),
+            'username' => env('GMAIL_SMTP_USERNAME'),
+            'password' => env('GMAIL_SMTP_PASSWORD'),
+            'timeout' => (int) env('GMAIL_SMTP_TIMEOUT', 15),
+            'local_domain' => env('GMAIL_SMTP_EHLO_DOMAIN') ?: (parse_url((string) env('APP_URL', 'http://localhost'), PHP_URL_HOST) ?: 'localhost'),
         ],
 
         'ses' => [
