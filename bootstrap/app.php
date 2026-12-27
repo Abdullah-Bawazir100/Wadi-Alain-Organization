@@ -25,7 +25,18 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        $middleware->trustProxies(at: '*');
+        $appEnv = (string) env('APP_ENV', 'production');
+        $rawTrustedProxies = trim((string) env('TRUSTED_PROXIES', ''));
+
+        if ($rawTrustedProxies !== '') {
+            $trustedProxies = $rawTrustedProxies === '*'
+                ? '*'
+                : array_values(array_filter(array_map('trim', explode(',', $rawTrustedProxies))));
+            $middleware->trustProxies(at: $trustedProxies);
+        } elseif (in_array($appEnv, ['local', 'testing'], true)) {
+            $middleware->trustProxies(at: '*');
+        }
+
         $middleware->throttleApi('api');
 
         $middleware->alias([

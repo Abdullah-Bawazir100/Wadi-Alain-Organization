@@ -20,6 +20,30 @@ use Throwable;
 
 class S3ArchiveCloudStorage implements ArchiveCloudStorageInterface
 {
+    private const INLINE_SAFE_MIMES = [
+        'application/pdf',
+        'image/jpeg',
+        'image/jpg',
+        'image/png',
+        'image/webp',
+        'image/gif',
+        'image/bmp',
+        'image/tiff',
+        'image/heic',
+        'image/heif',
+        'image/x-icon',
+        'audio/mpeg',
+        'audio/wav',
+        'audio/ogg',
+        'audio/mp4',
+        'audio/aac',
+        'audio/flac',
+        'video/mp4',
+        'video/webm',
+        'video/quicktime',
+        'text/plain',
+    ];
+
     public function rootFolder(): string
     {
         try {
@@ -445,11 +469,14 @@ class S3ArchiveCloudStorage implements ArchiveCloudStorageInterface
             'ResponseCacheControl' => 'private, max-age=1800',
         ];
 
-        $cleanMime = $responseMimeType !== null ? trim($responseMimeType) : '';
+        $cleanMime = $responseMimeType !== null ? strtolower(trim(explode(';', $responseMimeType)[0])) : '';
 
-        if ($cleanMime !== '') {
+        if ($cleanMime !== '' && in_array($cleanMime, self::INLINE_SAFE_MIMES, true)) {
             $options['ResponseContentType'] = $cleanMime;
             $options['ResponseContentDisposition'] = 'inline';
+        } elseif ($cleanMime !== '') {
+            $options['ResponseContentType'] = 'application/octet-stream';
+            $options['ResponseContentDisposition'] = 'attachment';
         }
 
         $effectiveTtl = $ttlMinutes !== null ? max(1, $ttlMinutes) : $this->signedUrlTtlMinutes();

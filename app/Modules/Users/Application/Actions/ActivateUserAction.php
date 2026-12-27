@@ -3,6 +3,8 @@
 namespace App\Modules\Users\Application\Actions;
 
 use App\Models\User;
+use App\Modules\Identity\Domain\Exceptions\CannotModifySuperAdminException;
+use App\Modules\Identity\Domain\Services\SuperAdminGuard;
 use App\Modules\Users\Domain\Exceptions\CannotChangeOwnStatusException;
 use App\Modules\Users\Domain\Exceptions\UserAlreadyActiveException;
 use App\Modules\Users\Domain\Exceptions\UserDepartmentInactiveException;
@@ -17,25 +19,30 @@ class ActivateUserAction
     public function __construct(
         private readonly UserRepositoryInterface $userRepository,
         private readonly ActivityLoggerInterface $activityLogger,
+        private readonly SuperAdminGuard $superAdminGuard = new SuperAdminGuard,
     ) {}
 
     /**
      * @throws UserNotFoundException
      * @throws CannotChangeOwnStatusException
+     * @throws CannotModifySuperAdminException
      * @throws UserAlreadyActiveException
      * @throws UserDepartmentInactiveException
      */
-    public function execute(int $id, ?int $actorId = null): User
+    public function execute(int $id, ?int $actorId = null, ?User $actor = null): User
     {
+        $effectiveActorId = $actor?->id ?? $actorId;
         $user = $this->userRepository->findById($id);
 
         if (! $user) {
             throw new UserNotFoundException;
         }
 
-        if ($actorId !== null && $user->id === $actorId) {
+        if ($effectiveActorId !== null && $user->id === $effectiveActorId) {
             throw new CannotChangeOwnStatusException;
         }
+
+        $this->superAdminGuard->assertCanModifyUser($actor, $user);
 
         if ($user->is_active) {
             throw new UserAlreadyActiveException;

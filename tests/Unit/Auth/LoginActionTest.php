@@ -33,6 +33,7 @@ class LoginActionTest extends TestCase
         $rateLimiter = Mockery::mock(LoginRateLimiterInterface::class);
         $rateLimiter->shouldReceive('isLocked')->once()->with('login:771234567|127.0.0.1')->andReturn(true);
         $rateLimiter->shouldReceive('secondsRemaining')->once()->with('login:771234567|127.0.0.1')->andReturn(600);
+        $rateLimiter->shouldReceive('secondsRemaining')->once()->with('login:id:771234567')->andReturn(0);
 
         $action = new LoginAction($repository, $hasher, $logger, $rateLimiter);
 
@@ -54,8 +55,8 @@ class LoginActionTest extends TestCase
         $logger->shouldNotReceive('record');
 
         $rateLimiter = Mockery::mock(LoginRateLimiterInterface::class);
-        $rateLimiter->shouldReceive('isLocked')->once()->andReturn(false);
-        $rateLimiter->shouldReceive('recordFailedAttempt')->once()->andReturn(4);
+        $rateLimiter->shouldReceive('isLocked')->twice()->andReturn(false);
+        $rateLimiter->shouldReceive('recordFailedAttempt')->twice()->andReturn(4);
 
         $action = new LoginAction($repository, $hasher, $logger, $rateLimiter);
 
@@ -82,9 +83,9 @@ class LoginActionTest extends TestCase
             ->with(Mockery::on(fn (RecordActivityDTO $dto): bool => $dto->logName === 'auth' && $dto->event === 'login_locked'));
 
         $rateLimiter = Mockery::mock(LoginRateLimiterInterface::class);
-        $rateLimiter->shouldReceive('isLocked')->once()->andReturn(false);
-        $rateLimiter->shouldReceive('recordFailedAttempt')->once()->andReturn(0);
-        $rateLimiter->shouldReceive('secondsRemaining')->once()->andReturn(900);
+        $rateLimiter->shouldReceive('isLocked')->twice()->andReturn(false);
+        $rateLimiter->shouldReceive('recordFailedAttempt')->twice()->andReturn(0);
+        $rateLimiter->shouldReceive('secondsRemaining')->twice()->andReturn(900);
 
         $action = new LoginAction($repository, $hasher, $logger, $rateLimiter);
 
@@ -109,7 +110,7 @@ class LoginActionTest extends TestCase
         $logger->shouldNotReceive('record');
 
         $rateLimiter = Mockery::mock(LoginRateLimiterInterface::class);
-        $rateLimiter->shouldReceive('isLocked')->once()->andReturn(false);
+        $rateLimiter->shouldReceive('isLocked')->twice()->andReturn(false);
 
         $action = new LoginAction($repository, $hasher, $logger, $rateLimiter);
 
@@ -143,8 +144,8 @@ class LoginActionTest extends TestCase
         $logger->shouldReceive('record')->once();
 
         $rateLimiter = Mockery::mock(LoginRateLimiterInterface::class);
-        $rateLimiter->shouldReceive('isLocked')->once()->andReturn(false);
-        $rateLimiter->shouldReceive('clear')->once();
+        $rateLimiter->shouldReceive('isLocked')->twice()->andReturn(false);
+        $rateLimiter->shouldReceive('clear')->twice();
 
         $action = new LoginAction($repository, $hasher, $logger, $rateLimiter);
         $result = $action->execute(new LoginDTO('771234567', 'correct-pass', 'web', '127.0.0.1'));
@@ -183,7 +184,9 @@ class LoginActionTest extends TestCase
 
         $rateLimiter = Mockery::mock(LoginRateLimiterInterface::class);
         $rateLimiter->shouldReceive('isLocked')->once()->with('login:771234567|127.0.0.1')->andReturn(false);
+        $rateLimiter->shouldReceive('isLocked')->once()->with('login:id:771234567')->andReturn(false);
         $rateLimiter->shouldReceive('clear')->once()->with('login:771234567|127.0.0.1');
+        $rateLimiter->shouldReceive('clear')->once()->with('login:id:771234567');
 
         $action = new LoginAction($repository, $hasher, $logger, $rateLimiter);
         $result = $action->execute(new LoginDTO('771234567', 'correct-pass', 'web', '127.0.0.1'));

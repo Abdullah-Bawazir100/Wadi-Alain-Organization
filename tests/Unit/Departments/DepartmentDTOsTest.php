@@ -39,7 +39,6 @@ class DepartmentDTOsTest extends TestCase
         $this->assertFalse($partialDto->isEmpty());
         $this->assertSame([
             'description' => null,
-            'is_active' => false,
         ], $partialDto->toArray());
     }
 

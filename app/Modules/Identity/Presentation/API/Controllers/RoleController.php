@@ -58,7 +58,7 @@ class RoleController extends Controller
     public function store(StoreRoleRequest $request): JsonResponse
     {
         $dto = CreateRoleDTO::fromArray($request->validated());
-        $role = $this->createRoleAction->execute($dto);
+        $role = $this->createRoleAction->execute($dto, $request->user());
 
         return $this->success(
             data: new RoleResource($role),
@@ -70,7 +70,7 @@ class RoleController extends Controller
     public function update(int $role, UpdateRoleRequest $request): JsonResponse
     {
         $dto = UpdateRoleDTO::fromArray($request->validated());
-        $updated = $this->updateRoleAction->execute($role, $dto);
+        $updated = $this->updateRoleAction->execute($role, $dto, $request->user());
 
         return $this->success(
             data: new RoleResource($updated),
@@ -84,6 +84,7 @@ class RoleController extends Controller
         $result = $this->deleteRoleAction->execute(
             id: $role,
             confirm: $request->boolean('confirm'),
+            actor: $request->user(),
         );
 
         $message = $result->detachedUsersCount > 0

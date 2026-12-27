@@ -57,7 +57,7 @@ class UserAttachment extends Model
             'created' => "تم إضافة المرفق ({$this->name}){$targetSuffix}{$actorSuffix}.",
             'updated' => "تم تحديث المرفق ({$this->name}){$targetSuffix}{$actorSuffix}.",
             'deleted' => "تم حذف المرفق ({$this->name}){$targetSuffix}{$actorSuffix}.",
-            default => parent::activityLogDescription($eventName),
+            default => "تم تنفيذ العملية ({$eventName}) في {$this->activityLogName()}.",
         };
     }
 }

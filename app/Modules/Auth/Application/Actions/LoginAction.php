@@ -37,20 +37,29 @@ class LoginAction
     public function execute(LoginDTO $dto): LoginResultDTO
     {
         $throttleKey = $this->throttleKey($dto);
+        $identifierKey = $this->identifierThrottleKey($dto);
 
-        if ($this->loginRateLimiter->isLocked($throttleKey)) {
-            throw new TooManyLoginAttemptsException(
-                $this->loginRateLimiter->secondsRemaining($throttleKey)
+        if ($this->loginRateLimiter->isLocked($throttleKey) || $this->loginRateLimiter->isLocked($identifierKey)) {
+            $retryAfter = max(
+                $this->loginRateLimiter->secondsRemaining($throttleKey),
+                $this->loginRateLimiter->secondsRemaining($identifierKey),
             );
+
+            throw new TooManyLoginAttemptsException($retryAfter);
         }
 
         $user = $this->authRepository->findByIdentifier($dto->identifier);
 
         if (! $user || ! $this->hasher->check($dto->password, $user->password)) {
-            $remainingAttempts = $this->loginRateLimiter->recordFailedAttempt($throttleKey);
+            $remainingIp = $this->loginRateLimiter->recordFailedAttempt($throttleKey);
+            $remainingIdentifier = $this->loginRateLimiter->recordFailedAttempt($identifierKey);
+            $remainingAttempts = min($remainingIp, $remainingIdentifier);
 
             if ($remainingAttempts === 0) {
-                $retryAfterSeconds = $this->loginRateLimiter->secondsRemaining($throttleKey);
+                $retryAfterSeconds = max(
+                    $this->loginRateLimiter->secondsRemaining($throttleKey),
+                    $this->loginRateLimiter->secondsRemaining($identifierKey),
+                );
 
                 $this->activityLogger->record(new RecordActivityDTO(
                     logName: 'auth',
@@ -78,6 +87,7 @@ class LoginAction
         $this->userDepartmentAccessGuard->assertHasActiveDepartmentAccess($user);
 
         $this->loginRateLimiter->clear($throttleKey);
+        $this->loginRateLimiter->clear($identifierKey);
 
         $user = $user->withoutActivityLogging(
             fn () => $this->authRepository->updateLastLogin($user)
@@ -115,5 +125,10 @@ class LoginAction
             strtolower($dto->identifier),
             $dto->ipAddress ?? 'unknown'
         );
+    }
+
+    private function identifierThrottleKey(LoginDTO $dto): string
+    {
+        return sprintf('login:id:%s', strtolower($dto->identifier));
     }
 }

@@ -54,7 +54,7 @@ class Department extends Model
             'created' => "تم إنشاء القسم ({$this->name}) وفتح المجلد الخاص به في الأرشيف.",
             'updated' => "تم تحديث القسم ({$this->name}).",
             'deleted' => "تم حذف القسم ({$this->name}).",
-            default => parent::activityLogDescription($eventName),
+            default => "تم تنفيذ العملية ({$eventName}) في {$this->activityLogName()}.",
         };
     }
 }

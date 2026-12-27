@@ -164,7 +164,7 @@ class UserController extends Controller
 
     public function activate(int $user, Request $request): JsonResponse
     {
-        $activatedUser = $this->activateUserAction->execute($user, $request->user()?->id);
+        $activatedUser = $this->activateUserAction->execute($user, $request->user()?->id, $request->user());
 
         return $this->success(
             data: new UserResource($activatedUser),

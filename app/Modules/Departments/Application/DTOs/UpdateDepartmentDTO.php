@@ -28,10 +28,6 @@ final readonly class UpdateDepartmentDTO
                 : null;
         }
 
-        if (array_key_exists('is_active', $data)) {
-            $attributes['is_active'] = (bool) $data['is_active'];
-        }
-
         return new self($attributes);
     }
 

@@ -28,7 +28,6 @@ class UpdateDepartmentRequest extends FormRequest
                 Rule::unique('departments', 'name')->ignore($departmentId),
             ],
             'description' => ['sometimes', 'nullable', 'string', 'max:1000'],
-            'is_active' => ['sometimes', 'boolean'],
         ];
     }
 
@@ -44,8 +43,6 @@ class UpdateDepartmentRequest extends FormRequest
 
             'description.string' => 'وصف القسم يجب أن يكون نصا.',
             'description.max' => 'وصف القسم يجب ألا يتجاوز 1000 حرف.',
-
-            'is_active.boolean' => 'حالة القسم يجب أن تكون نشط أو غير نشط.',
         ];
     }
 }

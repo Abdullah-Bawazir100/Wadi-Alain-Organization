@@ -2,11 +2,14 @@
 
 namespace App\Modules\Identity\Application\Actions;
 
+use App\Models\User;
 use App\Modules\Identity\Application\DTOs\UpdateRoleDTO;
 use App\Modules\Identity\Domain\Enums\SystemRole;
+use App\Modules\Identity\Domain\Exceptions\PermissionEscalationException;
 use App\Modules\Identity\Domain\Exceptions\ProtectedRoleException;
 use App\Modules\Identity\Domain\Exceptions\RoleNotFoundException;
 use App\Modules\Identity\Domain\Repositories\RoleRepositoryInterface;
+use App\Modules\Identity\Domain\Services\PermissionEscalationGuard;
 use App\Shared\ActivityLog\Contracts\ActivityLoggerInterface;
 use App\Shared\ActivityLog\DTOs\RecordActivityDTO;
 use App\Shared\ActivityLog\Enums\ActivityEvent;
@@ -19,13 +22,15 @@ class UpdateRoleAction
         private readonly RoleRepositoryInterface $roleRepository,
         private readonly ActivityLoggerInterface $activityLogger,
         private readonly ResponseCacheInvalidatorInterface $cacheInvalidator,
+        private readonly PermissionEscalationGuard $permissionEscalationGuard = new PermissionEscalationGuard,
     ) {}
 
     /**
      * @throws RoleNotFoundException
      * @throws ProtectedRoleException
+     * @throws PermissionEscalationException
      */
-    public function execute(int $id, UpdateRoleDTO $dto): Role
+    public function execute(int $id, UpdateRoleDTO $dto, ?User $actor = null): Role
     {
         $role = $this->roleRepository->findById($id);
 
@@ -36,6 +41,14 @@ class UpdateRoleAction
         if ($role->is_system || $role->name === SystemRole::SUPER_ADMIN->value) {
             throw new ProtectedRoleException;
         }
+
+        $this->permissionEscalationGuard->assertCanModifyRole($actor, $role);
+
+        $requestedPermissions = array_values(array_unique([
+            ...($dto->permissions ?? []),
+            ...($dto->addPermissions ?? []),
+        ]));
+        $this->permissionEscalationGuard->assertCanGrantPermissions($actor, $requestedPermissions);
 
         if ($dto->isEmpty()) {
             return $role;

@@ -12,19 +12,20 @@ final class ArchiveFileUploadValidation
 
     public const MAX_FILE_SIZE_BYTES = 52428800; // 50 MB
 
-    private const BLOCKED_EXTENSIONS = [
-        'php',
-        'phtml',
-        'phar',
-        'php3',
-        'php4',
-        'php5',
-        'exe',
-        'bat',
-        'cmd',
-        'com',
-        'msi',
-        'sh',
+    private const ALLOWED_EXTENSIONS = [
+        // Documents
+        'pdf', 'doc', 'docx', 'odt', 'rtf', 'txt', 'md',
+        // Spreadsheets
+        'xls', 'xlsx', 'ods', 'csv',
+        // Presentations
+        'ppt', 'pptx', 'odp',
+        // Raster images (SVG intentionally excluded to prevent Stored XSS)
+        'jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp', 'tif', 'tiff', 'heic', 'heif', 'ico',
+        // Audio / Video
+        'mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac',
+        'mp4', 'webm', 'mov', 'avi', 'mkv', 'wmv',
+        // Archives & email
+        'zip', 'rar', '7z', 'tar', 'gz', 'json', 'eml', 'msg',
     ];
 
     /**
@@ -119,11 +120,18 @@ final class ArchiveFileUploadValidation
         return $data;
     }
 
+    public static function isAllowedExtension(string $extension): bool
+    {
+        $ext = strtolower(ltrim(trim($extension), '.'));
+
+        return $ext !== '' && in_array($ext, self::ALLOWED_EXTENSIONS, true);
+    }
+
     public static function isBlockedExtension(string $extension): bool
     {
         $ext = strtolower(ltrim(trim($extension), '.'));
 
-        return $ext !== '' && in_array($ext, self::BLOCKED_EXTENSIONS, true);
+        return $ext !== '' && ! self::isAllowedExtension($ext);
     }
 
     /**

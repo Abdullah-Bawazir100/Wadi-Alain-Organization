@@ -218,15 +218,31 @@ class ConfirmPresignedUploadsAction
             }
 
             if ($actualSize > self::MAX_FILE_SIZE_BYTES) {
+                try {
+                    $this->cloudStorage->deleteObjectOnCloud($storageKey);
+
+                    if ($entry['thumbnail_key'] !== null) {
+                        $this->cloudStorage->deleteObjectOnCloud($entry['thumbnail_key']);
+                    }
+                } catch (\Throwable) {
+                    // Best-effort cleanup of oversized uploaded objects
+                }
+
+                $this->presignTicketStore->consume($storageKey);
+
                 throw new ArchiveObjectNotUploadedException(
                     "حجم الملف ({$item->originalName}) على AWS S3 يتجاوز الحد الأقصى المسموح (50 ميجابايت)."
                 );
             }
 
             $cleanExt = strtolower((string) pathinfo($item->originalName, PATHINFO_EXTENSION));
-            $mimeType = ($item->mimeType !== null && trim($item->mimeType) !== '')
+            $cloudMime = isset($objectInfo['mime_type']) && is_string($objectInfo['mime_type']) && trim($objectInfo['mime_type']) !== ''
+                ? trim($objectInfo['mime_type'])
+                : null;
+            $clientMime = ($item->mimeType !== null && trim($item->mimeType) !== '')
                 ? trim($item->mimeType)
-                : ($objectInfo['mime_type'] ?? null);
+                : null;
+            $mimeType = $cloudMime ?? $clientMime;
 
             $candidateThumb = $entry['thumbnail_key'];
             $thumbnailKey = ($candidateThumb !== null && ($inspectedObjects[$candidateThumb]['exists'] ?? false))

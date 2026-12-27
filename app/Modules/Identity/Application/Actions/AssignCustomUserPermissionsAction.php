@@ -6,7 +6,9 @@ use App\Models\User;
 use App\Modules\Identity\Domain\Exceptions\CannotModifyOwnRolesException;
 use App\Modules\Identity\Domain\Exceptions\CannotModifySuperAdminException;
 use App\Modules\Identity\Domain\Exceptions\LastSuperAdminException;
+use App\Modules\Identity\Domain\Exceptions\PermissionEscalationException;
 use App\Modules\Identity\Domain\Repositories\RoleRepositoryInterface;
+use App\Modules\Identity\Domain\Services\PermissionEscalationGuard;
 use App\Modules\Identity\Domain\Services\SuperAdminGuard;
 use App\Modules\Users\Domain\Exceptions\UserNotFoundException;
 use App\Modules\Users\Domain\Repositories\UserRepositoryInterface;
@@ -23,6 +25,7 @@ class AssignCustomUserPermissionsAction
         private readonly ActivityLoggerInterface $activityLogger,
         private readonly ResponseCacheInvalidatorInterface $cacheInvalidator,
         private readonly SuperAdminGuard $superAdminGuard = new SuperAdminGuard,
+        private readonly PermissionEscalationGuard $permissionEscalationGuard = new PermissionEscalationGuard,
     ) {}
 
     /**
@@ -32,6 +35,7 @@ class AssignCustomUserPermissionsAction
      * @throws CannotModifyOwnRolesException
      * @throws CannotModifySuperAdminException
      * @throws LastSuperAdminException
+     * @throws PermissionEscalationException
      */
     public function execute(int $userId, string $roleName, array $permissions, ?int $actorId = null, ?User $actor = null): User
     {
@@ -52,6 +56,8 @@ class AssignCustomUserPermissionsAction
         $cleanRoleName = trim($roleName);
         /** @var list<string> $uniquePermissions */
         $uniquePermissions = array_values(array_unique($permissions));
+
+        $this->permissionEscalationGuard->assertCanGrantPermissions($actor, $uniquePermissions);
 
         $updatedUser = $this->roleRepository->assignCustomPermissions($user, $cleanRoleName, $uniquePermissions);
         $this->cacheInvalidator->clear();

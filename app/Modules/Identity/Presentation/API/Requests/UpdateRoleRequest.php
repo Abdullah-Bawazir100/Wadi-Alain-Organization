@@ -3,6 +3,8 @@
 namespace App\Modules\Identity\Presentation\API\Requests;
 
 use App\Modules\Identity\Domain\Enums\SystemPermission;
+use App\Modules\Identity\Domain\Enums\SystemRole;
+use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -66,6 +68,11 @@ class UpdateRoleRequest extends FormRequest
                 Rule::unique('roles', 'name')
                     ->where('guard_name', SystemPermission::GUARD)
                     ->ignore($roleId),
+                static function (string $attribute, mixed $value, Closure $fail): void {
+                    if (is_string($value) && mb_strtolower(trim($value)) === SystemRole::SUPER_ADMIN->value) {
+                        $fail('لا يمكن استخدام الاسم المحجوز super_admin.');
+                    }
+                },
             ],
             'label' => ['sometimes', 'nullable', 'string', 'max:150'],
             'description' => ['sometimes', 'nullable', 'string', 'max:500'],

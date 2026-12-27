@@ -2,12 +2,15 @@
 
 namespace App\Modules\Identity\Application\Actions;
 
+use App\Models\User;
 use App\Modules\Identity\Application\DTOs\DeleteRoleResultDTO;
 use App\Modules\Identity\Domain\Enums\SystemRole;
+use App\Modules\Identity\Domain\Exceptions\PermissionEscalationException;
 use App\Modules\Identity\Domain\Exceptions\ProtectedRoleException;
 use App\Modules\Identity\Domain\Exceptions\RoleHasAssignedUsersException;
 use App\Modules\Identity\Domain\Exceptions\RoleNotFoundException;
 use App\Modules\Identity\Domain\Repositories\RoleRepositoryInterface;
+use App\Modules\Identity\Domain\Services\PermissionEscalationGuard;
 use App\Shared\ActivityLog\Contracts\ActivityLoggerInterface;
 use App\Shared\ActivityLog\DTOs\RecordActivityDTO;
 use App\Shared\ActivityLog\Enums\ActivityEvent;
@@ -17,14 +20,16 @@ class DeleteRoleAction
     public function __construct(
         private readonly RoleRepositoryInterface $roleRepository,
         private readonly ActivityLoggerInterface $activityLogger,
+        private readonly PermissionEscalationGuard $permissionEscalationGuard = new PermissionEscalationGuard,
     ) {}
 
     /**
      * @throws RoleNotFoundException
      * @throws ProtectedRoleException
+     * @throws PermissionEscalationException
      * @throws RoleHasAssignedUsersException
      */
-    public function execute(int $id, bool $confirm = false): DeleteRoleResultDTO
+    public function execute(int $id, bool $confirm = false, ?User $actor = null): DeleteRoleResultDTO
     {
         $role = $this->roleRepository->findById($id);
 
@@ -35,6 +40,8 @@ class DeleteRoleAction
         if ($role->is_system || $role->name === SystemRole::SUPER_ADMIN->value) {
             throw new ProtectedRoleException;
         }
+
+        $this->permissionEscalationGuard->assertCanModifyRole($actor, $role);
 
         $usersCount = $this->roleRepository->countUsers($role);
         $displayName = $role->label ?: $role->name;

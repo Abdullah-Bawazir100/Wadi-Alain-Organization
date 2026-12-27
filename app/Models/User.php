@@ -106,7 +106,7 @@ class User extends Authenticatable
             'created' => "تم إنشاء المستخدم ({$this->name}).",
             'updated' => "تم تحديث بيانات المستخدم ({$this->name}).",
             'deleted' => "تم حذف المستخدم ({$this->name}).",
-            default => parent::activityLogDescription($eventName),
+            default => "تم تنفيذ العملية ({$eventName}) في {$this->activityLogName()}.",
         };
     }
 }
