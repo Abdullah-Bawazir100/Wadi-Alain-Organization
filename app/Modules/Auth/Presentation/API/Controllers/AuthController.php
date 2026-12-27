@@ -8,6 +8,7 @@ use App\Modules\Auth\Application\Actions\ChangePasswordAction;
 use App\Modules\Auth\Application\Actions\LoginAction;
 use App\Modules\Auth\Application\Actions\LogoutAction;
 use App\Modules\Auth\Application\Actions\SendPasswordResetOtpAction;
+use App\Modules\Auth\Application\Actions\UpdateProfileAction;
 use App\Modules\Auth\Application\Actions\UpdateProfilePasswordAction;
 use App\Modules\Auth\Application\Actions\VerifyPasswordResetOtpAction;
 use App\Modules\Auth\Application\DTOs\ChangePasswordDTO;
@@ -15,6 +16,7 @@ use App\Modules\Auth\Application\DTOs\LoginDTO;
 use App\Modules\Auth\Application\DTOs\LogoutDTO;
 use App\Modules\Auth\Application\DTOs\SendPasswordResetOtpDTO;
 use App\Modules\Auth\Application\DTOs\SendPasswordResetOtpResultDTO;
+use App\Modules\Auth\Application\DTOs\UpdateProfileDTO;
 use App\Modules\Auth\Application\DTOs\UpdateProfilePasswordDTO;
 use App\Modules\Auth\Application\DTOs\VerifyPasswordResetOtpDTO;
 use App\Modules\Auth\Presentation\API\Requests\ChangePasswordRequest;
@@ -22,6 +24,7 @@ use App\Modules\Auth\Presentation\API\Requests\ForgotPasswordRequest;
 use App\Modules\Auth\Presentation\API\Requests\LoginRequest;
 use App\Modules\Auth\Presentation\API\Requests\LogoutRequest;
 use App\Modules\Auth\Presentation\API\Requests\UpdateProfilePasswordRequest;
+use App\Modules\Auth\Presentation\API\Requests\UpdateProfileRequest;
 use App\Modules\Auth\Presentation\API\Requests\VerifyPasswordResetOtpRequest;
 use App\Modules\Users\Presentation\API\Resources\UserResource;
 use App\Shared\Traits\ApiResponseTrait;
@@ -35,6 +38,7 @@ class AuthController extends Controller
     public function __construct(
         private readonly LoginAction $loginAction,
         private readonly ChangePasswordAction $changePasswordAction,
+        private readonly UpdateProfileAction $updateProfileAction,
         private readonly UpdateProfilePasswordAction $updateProfilePasswordAction,
         private readonly SendPasswordResetOtpAction $sendPasswordResetOtpAction,
         private readonly VerifyPasswordResetOtpAction $verifyPasswordResetOtpAction,
@@ -164,6 +168,21 @@ class AuthController extends Controller
         );
     }
 
+    public function updateProfile(UpdateProfileRequest $request): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        $dto = UpdateProfileDTO::fromArray($request->validated(), $request->ip());
+        $updatedUser = $this->updateProfileAction->execute($user, $dto);
+
+        return $this->success(
+            data: new UserResource($updatedUser),
+            message: 'تم تحديث بيانات الملف الشخصي بنجاح.',
+            statusCode: 200
+        );
+    }
+
     public function updatePassword(UpdateProfilePasswordRequest $request): JsonResponse
     {
         /** @var User $user */
@@ -187,17 +206,10 @@ class AuthController extends Controller
      */
     private function formatOtpSentResponse(SendPasswordResetOtpResultDTO $result): array
     {
-        $payload = [
+        return [
             'email' => $result->email,
+            'expires_in_seconds' => $result->expiresInSeconds,
+            'resend_after_seconds' => $result->resendAfterSeconds,
         ];
-
-        if ((bool) config('auth.password_reset_otp.expose_code_in_response', true)) {
-            $payload['code'] = $result->code;
-        }
-
-        $payload['expires_in_seconds'] = $result->expiresInSeconds;
-        $payload['resend_after_seconds'] = $result->resendAfterSeconds;
-
-        return $payload;
     }
 }

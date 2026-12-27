@@ -36,6 +36,8 @@ class UserApiTest extends TestCase
         $tech = Department::factory()->active()->create(['name' => 'قسم التقنية']);
         $hr = Department::factory()->active()->create(['name' => 'قسم الموارد']);
 
+        Queue::fake();
+
         $response = $this->postJson('/api/v1/users', [
             'name' => 'أحمد محمد',
             'phone' => '771234567',
@@ -52,6 +54,7 @@ class UserApiTest extends TestCase
             ->assertJsonPath('data.user.email', 'ahmed@example.com')
             ->assertJsonPath('data.user.is_active', true)
             ->assertJsonPath('data.user.must_change_password', true)
+            ->assertJsonPath('data.credentials_email_queued', true)
             ->assertJsonCount(2, 'data.user.departments')
             ->assertJsonPath('data.user.departments.0', [
                 'id' => $tech->id,
@@ -61,8 +64,15 @@ class UserApiTest extends TestCase
             ]);
 
         $this->assertArrayNotHasKey('password', $response->json('data.user'));
+        $this->assertArrayNotHasKey('temporary_password', $response->json('data'));
 
-        $temporaryPassword = $response->json('data.temporary_password');
+        $temporaryPassword = '';
+        Queue::assertPushed(SendUserCredentialsEmailJob::class, static function (SendUserCredentialsEmailJob $job) use (&$temporaryPassword): bool {
+            $temporaryPassword = $job->credentialsMessage->temporaryPassword;
+
+            return true;
+        });
+
         $this->assertIsString($temporaryPassword);
         $this->assertSame(6, strlen($temporaryPassword));
         $this->assertMatchesRegularExpression('/^[a-z0-9]{6}$/', $temporaryPassword);
@@ -81,19 +91,29 @@ class UserApiTest extends TestCase
         );
     }
 
-    public function test_can_create_user_without_department_or_email(): void
+    public function test_can_create_user_without_department_but_requires_email(): void
     {
+        $this->postJson('/api/v1/users', [
+            'name' => 'مدير النظام',
+            'phone' => '770000001',
+        ])->assertUnprocessable()
+            ->assertJsonValidationErrors(['email']);
+
         $response = $this->postJson('/api/v1/users', [
             'name' => 'مدير النظام',
             'phone' => '770000001',
+            'email' => 'manager001@example.com',
         ]);
 
         $response->assertCreated()
             ->assertJsonPath('data.user.user_name', '770000001')
-            ->assertJsonPath('data.user.email', null)
+            ->assertJsonPath('data.user.email', 'manager001@example.com')
             ->assertJsonPath('data.user.departments', [])
             ->assertJsonPath('data.user.is_active', true)
-            ->assertJsonPath('data.user.must_change_password', true);
+            ->assertJsonPath('data.user.must_change_password', true)
+            ->assertJsonPath('data.credentials_email_queued', true);
+
+        $this->assertArrayNotHasKey('temporary_password', $response->json('data'));
     }
 
     public function test_can_create_and_update_user_with_form_data_string_or_comma_separated_department_ids(): void
@@ -105,6 +125,7 @@ class UserApiTest extends TestCase
         $resOne = $this->post('/api/v1/users', [
             'name' => 'موظف فورم 1',
             'phone' => '770000051',
+            'email' => 'form1@example.com',
             'department_ids' => "[{$deptOne->id}, {$deptTwo->id}]",
         ], ['Accept' => 'application/json']);
 
@@ -115,6 +136,7 @@ class UserApiTest extends TestCase
         $resTwo = $this->post('/api/v1/users', [
             'name' => 'موظف فورم 2',
             'phone' => '770000052',
+            'email' => 'form2@example.com',
             'department_ids' => "{$deptOne->id},{$deptTwo->id}",
         ], ['Accept' => 'application/json']);
 
@@ -134,6 +156,7 @@ class UserApiTest extends TestCase
         $inactiveResponse = $this->postJson('/api/v1/users', [
             'name' => 'مستخدم موقف عند الإنشاء',
             'phone' => '770000010',
+            'email' => 'inactive010@example.com',
             'is_active' => false,
         ]);
 
@@ -148,6 +171,7 @@ class UserApiTest extends TestCase
         $activeResponse = $this->postJson('/api/v1/users', [
             'name' => 'مستخدم نشط عند الإنشاء',
             'phone' => '770000011',
+            'email' => 'active011@example.com',
             'is_active' => true,
         ]);
 
@@ -163,6 +187,7 @@ class UserApiTest extends TestCase
         $this->postJson('/api/v1/users', [
             'name' => 'مستخدم بقيمة غير صالحة',
             'phone' => '770000012',
+            'email' => 'invalid012@example.com',
             'is_active' => 'not-a-bool',
         ])->assertUnprocessable()
             ->assertJsonValidationErrors(['is_active']);
@@ -188,7 +213,7 @@ class UserApiTest extends TestCase
         // Missing required fields
         $this->postJson('/api/v1/users', [])
             ->assertUnprocessable()
-            ->assertJsonValidationErrors(['name', 'phone']);
+            ->assertJsonValidationErrors(['name', 'phone', 'email']);
     }
 
     public function test_users_route_requires_authentication_and_admin_seeder_can_login(): void
@@ -216,6 +241,7 @@ class UserApiTest extends TestCase
             ->postJson('/api/v1/users', [
                 'name' => 'موظف جديد',
                 'phone' => '778888888',
+                'email' => 'newemp888@example.com',
             ])->assertCreated();
     }
 
@@ -651,6 +677,7 @@ class UserApiTest extends TestCase
         $noImageResponse = $this->postJson('/api/v1/users', [
             'name' => 'مستخدم بدون صورة',
             'phone' => '770000091',
+            'email' => 'noimage091@example.com',
         ]);
         $noImageResponse->assertCreated()
             ->assertJsonPath('data.user.image', null);
@@ -659,6 +686,7 @@ class UserApiTest extends TestCase
         $createWithImage = $this->post('/api/v1/users', [
             'name' => 'مستخدم بصورة شخصية',
             'phone' => '770000092',
+            'email' => 'withimage092@example.com',
             'image' => UploadedFile::fake()->image('avatar.png', 300, 300),
         ], ['Accept' => 'application/json']);
 
@@ -717,6 +745,7 @@ class UserApiTest extends TestCase
         $created = $this->postJson('/api/v1/users', [
             'name' => 'خالد المطور',
             'phone' => '776100100',
+            'email' => 'khaled100@example.com',
             'user_name' => 'khaled_dev',
         ]);
 
@@ -730,6 +759,7 @@ class UserApiTest extends TestCase
         $this->postJson('/api/v1/users', [
             'name' => 'مستخدم آخر',
             'phone' => '776100101',
+            'email' => 'other101@example.com',
             'user_name' => 'khaled_dev',
         ])->assertUnprocessable()
             ->assertJsonValidationErrors(['user_name']);
@@ -738,6 +768,7 @@ class UserApiTest extends TestCase
         $fallbackCreate = $this->postJson('/api/v1/users', [
             'name' => 'سالم بدون يوزر',
             'phone' => '776100102',
+            'email' => 'salem102@example.com',
             'user_name' => '',
         ]);
 
@@ -892,7 +923,7 @@ class UserApiTest extends TestCase
         );
     }
 
-    public function test_creating_user_queues_credentials_email_and_skips_when_email_missing(): void
+    public function test_creating_user_queues_credentials_email_and_hides_temporary_password_in_response(): void
     {
         Queue::fake();
 
@@ -904,24 +935,19 @@ class UserApiTest extends TestCase
         ])->assertCreated()
             ->assertJsonPath('data.credentials_email_queued', true);
 
-        $tempPassword = (string) $withEmail->json('data.temporary_password');
-        $this->assertNotEmpty($tempPassword);
+        $this->assertArrayNotHasKey('temporary_password', $withEmail->json('data'));
 
-        Queue::assertPushed(SendUserCredentialsEmailJob::class, static function (SendUserCredentialsEmailJob $job) use ($tempPassword): bool {
+        $queuedPassword = '';
+        Queue::assertPushed(SendUserCredentialsEmailJob::class, static function (SendUserCredentialsEmailJob $job) use (&$queuedPassword): bool {
+            $queuedPassword = $job->credentialsMessage->temporaryPassword;
+
             return $job->credentialsMessage->recipientEmail === 'salem.mohsen@gmail.com'
                 && $job->credentialsMessage->userName === 'salem_mohsen'
-                && $job->credentialsMessage->temporaryPassword === $tempPassword;
+                && $queuedPassword !== '';
         });
 
-        Queue::fake();
-
-        $this->postJson('/api/v1/users', [
-            'name' => 'بدون إيميل',
-            'phone' => '775551199',
-        ])->assertCreated()
-            ->assertJsonPath('data.credentials_email_queued', false);
-
-        Queue::assertNothingPushed();
+        $createdUser = User::query()->where('user_name', 'salem_mohsen')->firstOrFail();
+        $this->assertTrue(Hash::check($queuedPassword, $createdUser->password));
     }
 
     public function test_queued_credentials_job_delivers_login_details_via_resend_http_gateway(): void
@@ -946,15 +972,13 @@ class UserApiTest extends TestCase
         ])->assertCreated()
             ->assertJsonPath('data.credentials_email_queued', true);
 
-        $tempPassword = (string) $created->json('data.temporary_password');
-        $this->assertNotEmpty($tempPassword);
+        $this->assertArrayNotHasKey('temporary_password', $created->json('data'));
 
-        Http::assertSent(static function (HttpClientRequest $request) use ($tempPassword): bool {
+        Http::assertSent(static function (HttpClientRequest $request): bool {
             return $request->url() === 'https://api.resend.com/emails'
                 && $request->hasHeader('Authorization', 'Bearer re_test_key')
                 && $request['to'] === ['noura@gmail.com']
-                && str_contains((string) $request['html'], 'noura_m')
-                && str_contains((string) $request['html'], $tempPassword);
+                && str_contains((string) $request['html'], 'noura_m');
         });
     }
 

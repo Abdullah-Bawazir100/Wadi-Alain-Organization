@@ -271,6 +271,7 @@ class RolesAndPermissionsApiTest extends TestCase
         $this->postJson('/api/v1/users', [
             'name' => 'محاولة تصعيد',
             'phone' => '770123456',
+            'email' => 'escalate@example.com',
             'role_ids' => [$limitedRoleId],
         ])->assertForbidden();
 
@@ -278,6 +279,7 @@ class RolesAndPermissionsApiTest extends TestCase
         $this->postJson('/api/v1/users', [
             'name' => 'موظف عادي',
             'phone' => '770123457',
+            'email' => 'regular@example.com',
         ])->assertCreated();
 
         // 4. Super Admin auth/me returns all system permissions inside super_admin role

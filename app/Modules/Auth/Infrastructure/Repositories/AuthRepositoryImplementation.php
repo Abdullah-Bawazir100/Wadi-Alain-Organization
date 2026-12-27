@@ -64,6 +64,16 @@ class AuthRepositoryImplementation implements AuthRepositoryInterface
     }
 
     /**
+     * @param  array<string, mixed>  $attributes
+     */
+    public function updateProfile(User $user, array $attributes): User
+    {
+        $user->forceFill($attributes)->save();
+
+        return $user->refresh()->load(['departments', 'roles.permissions', 'permissions']);
+    }
+
+    /**
      * @param  list<string>  $abilities
      */
     public function createAccessToken(

@@ -126,7 +126,6 @@ class UserController extends Controller
         return $this->success(
             data: [
                 'user' => new UserResource($result->user),
-                'temporary_password' => $result->temporaryPassword,
                 'credentials_email_queued' => $result->credentialsEmailQueued,
             ],
             message: 'تم إنشاء المستخدم بنجاح.',

@@ -341,6 +341,7 @@ class SystemPermissionMatrixTest extends TestCase
         $this->postJson('/api/v1/users', [
             'name' => 'محاولة إنشاء سوبر أدمن',
             'phone' => '779111222',
+            'email' => 'try-super@example.com',
             'role_ids' => [$superAdminRoleId],
         ])->assertForbidden()
             ->assertJsonPath('errors.code', 'CANNOT_ASSIGN_SUPER_ADMIN_ROLE');
@@ -453,6 +454,7 @@ class SystemPermissionMatrixTest extends TestCase
         $this->postJson('/api/v1/users', [
             'name' => 'مستخدم جديد',
             'phone' => '778333444',
+            'email' => 'new-custom@example.com',
             'role_ids' => [$customRoleId],
         ])->assertUnprocessable()
             ->assertJsonValidationErrors(['role_ids.0']);

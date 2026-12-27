@@ -43,7 +43,7 @@ class StoreUserRequest extends BaseUserRequest
                 'max:100',
                 'unique:users,user_name',
             ],
-            'email' => ['nullable', 'email', 'max:255', 'unique:users,email'],
+            'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
             'role_ids.*' => [
                 'integer',
                 'distinct',
@@ -64,6 +64,7 @@ class StoreUserRequest extends BaseUserRequest
             ...$this->sharedUserMessages(),
             'name.required' => 'إسم المستخدم مطلوب.',
             'phone.required' => 'رقم الهاتف مطلوب.',
+            'email.required' => 'البريد الإلكتروني مطلوب.',
             'is_active.boolean' => 'حالة المستخدم يجب أن تكون نشط أو غير نشط.',
         ];
     }
