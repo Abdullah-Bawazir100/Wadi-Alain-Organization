@@ -18,6 +18,11 @@ interface AuthRepositoryInterface
     public function updatePassword(User $user, string $newPassword, ?string $email = null): User;
 
     /**
+     * @param  array<string, mixed>  $attributes
+     */
+    public function updateProfile(User $user, array $attributes): User;
+
+    /**
      * @param  list<string>  $abilities
      */
     public function createAccessToken(

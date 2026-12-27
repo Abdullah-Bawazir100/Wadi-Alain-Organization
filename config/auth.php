@@ -133,7 +133,7 @@ return [
             'email_gateway' => GatewayOtpEmailSender::class,
             'laravel_mail' => LaravelMailOtpEmailSender::class,
         ],
-        'expose_code_in_response' => (bool) env('AUTH_OTP_EXPOSE_CODE', true),
+        'expose_code_in_response' => false,
         'expires_seconds' => (int) env('AUTH_OTP_EXPIRES_SECONDS', 120),
         'resend_cooldown_seconds' => (int) env('AUTH_OTP_RESEND_COOLDOWN_SECONDS', 60),
         'max_attempts' => (int) env('AUTH_OTP_MAX_ATTEMPTS', 5),

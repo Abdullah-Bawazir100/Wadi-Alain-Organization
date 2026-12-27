@@ -4,8 +4,12 @@ namespace Tests\Feature\Auth;
 
 use App\Models\Department;
 use App\Models\User;
+use App\Modules\Users\Application\Jobs\SendUserCredentialsEmailJob;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
 use Laravel\Sanctum\Sanctum;
 use Spatie\Activitylog\Models\Activity;
 use Tests\TestCase;
@@ -21,15 +25,26 @@ class AuthApiTest extends TestCase
         );
         $department = Department::factory()->active()->create(['name' => 'قسم التقنية']);
 
-        // 1. Admin creates user WITHOUT email -> gets auto user_name + temporary_password + must_change_password = true
+        // 1. Admin creates user WITH required email -> temporary_password is NOT returned in response
+        Queue::fake();
         $this->actingAsSuperAdmin($admin);
         $createResponse = $this->postJson('/api/v1/users', [
             'name' => 'أحمد محمد',
             'phone' => '771234567',
+            'email' => 'initial.ahmed@gmail.com',
             'department_id' => $department->id,
-        ])->assertCreated();
+        ])->assertCreated()
+            ->assertJsonPath('data.credentials_email_queued', true);
 
-        $temporaryPassword = $createResponse->json('data.temporary_password');
+        $this->assertArrayNotHasKey('temporary_password', $createResponse->json('data'));
+
+        $temporaryPassword = '';
+        Queue::assertPushed(SendUserCredentialsEmailJob::class, static function (SendUserCredentialsEmailJob $job) use (&$temporaryPassword): bool {
+            $temporaryPassword = $job->credentialsMessage->temporaryPassword;
+
+            return true;
+        });
+
         $userId = $createResponse->json('data.user.id');
 
         // 2. First login as the new user -> receives restricted token with must_change_password = true
@@ -47,7 +62,7 @@ class AuthApiTest extends TestCase
             ->assertJsonPath('data.must_change_password', true)
             ->assertJsonPath('data.user.id', $userId)
             ->assertJsonPath('data.user.user_name', '771234567')
-            ->assertJsonPath('data.user.email', null)
+            ->assertJsonPath('data.user.email', 'initial.ahmed@gmail.com')
             ->assertJsonPath('data.user.departments.0.name', 'قسم التقنية');
 
         $restrictedToken = $loginResponse->json('data.token');
@@ -69,16 +84,7 @@ class AuthApiTest extends TestCase
             ->getJson('/api/user')
             ->assertNotFound();
 
-        // 4a. Email is REQUIRED on first password change when user has no email yet
-        $this->withToken($restrictedToken)
-            ->postJson('/api/v1/auth/change-password', [
-                'current_password' => $temporaryPassword,
-                'new_password' => 'StrongPass99',
-                'new_password_confirmation' => 'StrongPass99',
-            ])->assertUnprocessable()
-            ->assertJsonValidationErrors(['email']);
-
-        // 4b. Suspicious / disposable email is rejected
+        // 4a. Suspicious / disposable email is rejected
         $this->withToken($restrictedToken)
             ->postJson('/api/v1/auth/change-password', [
                 'current_password' => $temporaryPassword,
@@ -165,6 +171,32 @@ class AuthApiTest extends TestCase
                 ->where('subject_id', $userId)
                 ->exists()
         );
+
+        // 9. Legacy user without email is still required to provide email on first password change
+        $legacyNoEmail = User::withoutEvents(fn () => User::factory()->create([
+            'phone' => '771234500',
+            'user_name' => '771234500',
+            'email' => null,
+            'password' => 'TempLegacy1',
+            'is_active' => true,
+            'must_change_password' => true,
+        ]));
+        $legacyNoEmail->departments()->attach($department->id, ['is_active' => true]);
+
+        auth()->forgetGuards();
+        $legacyLogin = $this->postJson('/api/v1/auth/login', [
+            'user_name' => '771234500',
+            'password' => 'TempLegacy1',
+        ])->assertOk();
+
+        auth()->forgetGuards();
+        $this->withToken($legacyLogin->json('data.token'))
+            ->postJson('/api/v1/auth/change-password', [
+                'current_password' => 'TempLegacy1',
+                'new_password' => 'StrongPass99',
+                'new_password_confirmation' => 'StrongPass99',
+            ])->assertUnprocessable()
+            ->assertJsonValidationErrors(['email']);
     }
 
     public function test_user_who_already_changed_password_enters_directly_after_login(): void
@@ -546,5 +578,115 @@ class AuthApiTest extends TestCase
                 'new_password_confirmation' => 'UpdatedPass123',
             ])->assertForbidden()
             ->assertJsonPath('errors.code', 'PASSWORD_CHANGE_REQUIRED');
+    }
+
+    public function test_authenticated_user_without_users_update_permission_can_update_own_profile(): void
+    {
+        Storage::fake('local');
+        config()->set('filesystems.attachments_disk', 'local');
+
+        $department = Department::factory()->active()->create(['name' => 'قسم التقنية']);
+        $otherUser = User::factory()->create([
+            'phone' => '779000111',
+            'user_name' => 'taken_user',
+            'email' => 'taken@gmail.com',
+        ]);
+
+        $user = User::factory()->create([
+            'name' => 'موظف عادي',
+            'phone' => '771000222',
+            'user_name' => 'normal_emp',
+            'email' => 'normal@gmail.com',
+            'password' => 'StrongPass123',
+            'is_active' => true,
+            'must_change_password' => false,
+        ]);
+        $user->departments()->attach($department->id, ['is_active' => true]);
+
+        $token = $user->createToken('web', ['*'])->plainTextToken;
+
+        // 1. Update text fields (including user_name) and ignore disallowed admin fields
+        $updateRes = $this->withToken($token)
+            ->patchJson('/api/v1/auth/me', [
+                'name' => '  أحمد المحدّث  ',
+                'phone' => '771000333',
+                'user_name' => 'ahmed_updated',
+                'email' => '  Ahmed.Updated@Gmail.com ',
+                'is_active' => false,
+                'must_change_password' => true,
+                'password' => 'HackedPass999',
+                'department_ids' => [],
+                'role_ids' => [1],
+            ])->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.id', $user->id)
+            ->assertJsonPath('data.name', 'أحمد المحدّث')
+            ->assertJsonPath('data.phone', '771000333')
+            ->assertJsonPath('data.user_name', 'ahmed_updated')
+            ->assertJsonPath('data.email', 'ahmed.updated@gmail.com')
+            ->assertJsonPath('data.is_active', true)
+            ->assertJsonPath('data.must_change_password', false)
+            ->assertJsonCount(1, 'data.departments');
+
+        $this->assertTrue(Hash::check('StrongPass123', $user->fresh()->password));
+        $this->assertSame('ahmed_updated', $user->fresh()->user_name);
+
+        // 2. Clearing email to null or empty string is strictly rejected (422)
+        $this->withToken($token)
+            ->patchJson('/api/v1/auth/me', ['email' => null])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['email']);
+
+        $this->withToken($token)
+            ->patchJson('/api/v1/auth/me', ['email' => ''])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['email']);
+
+        // 3. Duplicate phone, user_name, or email belonging to another user is rejected (422)
+        $this->withToken($token)
+            ->patchJson('/api/v1/auth/me', [
+                'phone' => $otherUser->phone,
+                'user_name' => $otherUser->user_name,
+                'email' => $otherUser->email,
+            ])->assertUnprocessable()
+            ->assertJsonValidationErrors(['phone', 'user_name', 'email']);
+
+        // 4. Upload and replace profile image via POST + _method=PATCH
+        $this->withToken($token)
+            ->post('/api/v1/auth/me', [
+                '_method' => 'PATCH',
+                'image' => UploadedFile::fake()->image('profile.png', 200, 200),
+            ], ['Accept' => 'application/json'])
+            ->assertOk();
+
+        $firstImage = $user->fresh()->image;
+        $this->assertNotNull($firstImage);
+        Storage::disk('local')->assertExists($firstImage);
+
+        // Remove profile image
+        $this->withToken($token)
+            ->patchJson('/api/v1/auth/me', ['remove_image' => true])
+            ->assertOk()
+            ->assertJsonPath('data.image', null);
+
+        Storage::disk('local')->assertMissing($firstImage);
+
+        // 5. Same user still CANNOT use admin users/{id} update endpoint without users.update
+        $this->withToken($token)
+            ->patchJson("/api/v1/users/{$user->id}", ['name' => 'ممنوع'])
+            ->assertForbidden();
+
+        // 6. Unauthenticated request -> 401
+        auth()->forgetGuards();
+        $this->withoutToken()->patchJson('/api/v1/auth/me', ['name' => 'زائر'])->assertUnauthorized();
+
+        // 7. Activity log recorded under auth / updated
+        $this->assertTrue(
+            Activity::query()
+                ->where('log_name', 'auth')
+                ->where('event', 'updated')
+                ->where('subject_id', $user->id)
+                ->exists()
+        );
     }
 }

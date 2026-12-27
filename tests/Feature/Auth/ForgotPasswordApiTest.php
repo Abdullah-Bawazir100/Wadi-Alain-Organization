@@ -85,7 +85,7 @@ class ForgotPasswordApiTest extends TestCase
         });
 
         $this->assertNotNull($sentCode);
-        $forgotResponse->assertJsonPath('data.code', $sentCode);
+        $this->assertArrayNotHasKey('code', $forgotResponse->json('data'));
 
         // 2. Verify 6-digit OTP without any Bearer token -> receives restricted reset_token
         $verifyResponse = $this->postJson('/api/v1/auth/forgot-password/verify', [
@@ -267,17 +267,16 @@ class ForgotPasswordApiTest extends TestCase
             return true;
         });
         $this->assertCount(2, $codes);
-        $secondCode = $codes[1];
-        $resendResponse->assertJsonPath('data.code', $secondCode);
+        $this->assertArrayNotHasKey('code', $resendResponse->json('data'));
 
-        // Hiding code via config toggle works cleanly when switching to external provider
-        config(['auth.password_reset_otp.expose_code_in_response' => false]);
+        // OTP code is never exposed in response even if config flag is flipped to true
+        config(['auth.password_reset_otp.expose_code_in_response' => true]);
         $this->travel(61)->seconds();
         $hiddenCodeResponse = $this->postJson('/api/v1/auth/forgot-password/resend', [
             'email' => 'timer@gmail.com',
         ])->assertOk();
         $this->assertArrayNotHasKey('code', $hiddenCodeResponse->json('data'));
-        config(['auth.password_reset_otp.expose_code_in_response' => true]);
+        config(['auth.password_reset_otp.expose_code_in_response' => false]);
 
         $codes = [];
         Mail::assertSent(OtpCodeMail::class, static function (OtpCodeMail $mail) use (&$codes): bool {
