@@ -20,6 +20,9 @@ enum SettingKey: string
     case ORGANIZATION_LOGO_URL = 'organization_logo_url';
     case SHARE_PORTAL_TITLE = 'share_portal_title';
 
+    // Backups
+    case BACKUP_SCHEDULE_TIME = 'backup_schedule_time';
+
     public function group(): string
     {
         return match ($this) {
@@ -36,6 +39,8 @@ enum SettingKey: string
             self::ORGANIZATION_NAME,
             self::ORGANIZATION_LOGO_URL,
             self::SHARE_PORTAL_TITLE => 'branding',
+
+            self::BACKUP_SCHEDULE_TIME => 'backups',
         };
     }
 
@@ -55,6 +60,8 @@ enum SettingKey: string
             self::ORGANIZATION_NAME => 'اسم المؤسسة',
             self::ORGANIZATION_LOGO_URL => 'رابط شعار المؤسسة',
             self::SHARE_PORTAL_TITLE => 'عنوان بوابة مشاركة الملفات',
+
+            self::BACKUP_SCHEDULE_TIME => 'توقيت النسخ الاحتياطي التلقائي اليومي',
         };
     }
 
@@ -114,6 +121,7 @@ enum SettingKey: string
             self::ORGANIZATION_NAME => $this->configString('sharing.organization_name', 'مؤسسة وادي العين للتنمية الاجتماعية'),
             self::ORGANIZATION_LOGO_URL => $this->configNullableString('sharing.organization_logo_url'),
             self::SHARE_PORTAL_TITLE => $this->configString('sharing.portal_title', 'بوابة مشاركة الملفات الآمنة'),
+            self::BACKUP_SCHEDULE_TIME => $this->configString('backup.schedule_time', '02:00'),
             default => null,
         };
     }
@@ -134,7 +142,8 @@ enum SettingKey: string
 
             self::ORGANIZATION_NAME,
             self::ORGANIZATION_LOGO_URL,
-            self::SHARE_PORTAL_TITLE => $this->defaultString(),
+            self::SHARE_PORTAL_TITLE,
+            self::BACKUP_SCHEDULE_TIME => $this->defaultString(),
         };
     }
 

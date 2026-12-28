@@ -203,4 +203,40 @@ class SettingsApiTest extends TestCase
             'password' => 'CorrectPass123',
         ])->assertOk();
     }
+
+    public function test_can_read_validate_and_update_backup_schedule_time_in_settings(): void
+    {
+        $this->actingAsSuperAdmin();
+
+        $this->getJson('/api/v1/settings')
+            ->assertOk()
+            ->assertJsonPath('data.backup_schedule_time', '02:00');
+
+        // Invalid time formats rejected
+        $this->patchJson('/api/v1/settings', ['backup_schedule_time' => '25:00'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['backup_schedule_time']);
+
+        $this->patchJson('/api/v1/settings', ['backup_schedule_time' => '3:5'])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['backup_schedule_time']);
+
+        // Valid 24-hour HH:MM time saved and returned
+        $this->patchJson('/api/v1/settings', ['backup_schedule_time' => '03:30'])
+            ->assertOk()
+            ->assertJsonPath('data.backup_schedule_time', '03:30');
+
+        $this->assertDatabaseHas('system_settings', [
+            'key' => 'backup_schedule_time',
+            'value' => '03:30',
+            'group' => 'backups',
+        ]);
+
+        // Re-running seeder does NOT overwrite customized backup schedule time
+        $this->seed(SystemSettingsSeeder::class);
+
+        $this->getJson('/api/v1/settings')
+            ->assertOk()
+            ->assertJsonPath('data.backup_schedule_time', '03:30');
+    }
 }

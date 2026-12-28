@@ -1,0 +1,20 @@
+<?php
+
+use App\Modules\Backups\Presentation\API\Controllers\BackupController;
+use App\Modules\Identity\Domain\Enums\SystemPermission;
+use App\Modules\Identity\Domain\Enums\SystemRole;
+use Illuminate\Support\Facades\Route;
+
+Route::prefix('backups')
+    ->middleware(['auth:sanctum', 'user.active', 'password.changed', 'role:'.SystemRole::SUPER_ADMIN->value])
+    ->group(function (): void {
+
+        Route::post('/', [BackupController::class, 'store'])
+            ->name('backups.store')
+            ->middleware(['permission:'.SystemPermission::BACKUPS_CREATE->value, 'throttle:5,60']);
+
+        Route::post('restore', [BackupController::class, 'restore'])
+            ->name('backups.restore')
+            ->middleware(['permission:'.SystemPermission::BACKUPS_RESTORE->value, 'throttle:2,60']);
+            
+    });

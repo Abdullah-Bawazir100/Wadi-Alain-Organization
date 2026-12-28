@@ -61,6 +61,10 @@ enum SystemPermission: string
     case SHARED_LINKS_UPDATE = 'shared-links.update';
     case SHARED_LINKS_REVOKE = 'shared-links.revoke';
 
+    // System Backups Management
+    case BACKUPS_CREATE = 'backups.create';
+    case BACKUPS_RESTORE = 'backups.restore';
+
     public const GUARD = 'sanctum';
 
     public function group(): string
@@ -113,6 +117,9 @@ enum SystemPermission: string
             self::SHARED_LINKS_CREATE,
             self::SHARED_LINKS_UPDATE,
             self::SHARED_LINKS_REVOKE => 'shared_links',
+
+            self::BACKUPS_CREATE,
+            self::BACKUPS_RESTORE => 'backups',
         };
     }
 
@@ -166,6 +173,9 @@ enum SystemPermission: string
             self::SHARED_LINKS_CREATE => 'إنشاء رابط مشاركة',
             self::SHARED_LINKS_UPDATE => 'تعديل روابط المشاركة',
             self::SHARED_LINKS_REVOKE => 'إلغاء روابط المشاركة',
+
+            self::BACKUPS_CREATE => 'إنشاء نسخة احتياطية',
+            self::BACKUPS_RESTORE => 'استعادة نسخة احتياطية',
         };
     }
 
@@ -181,6 +191,7 @@ enum SystemPermission: string
             'archive' => 'إدارة الأرشيف',
             'recycle_bin' => 'سلة المحذوفات',
             'shared_links' => 'مشاركة الملفات والمجلدات',
+            'backups' => 'النسخ الاحتياطي',
             default => $group,
         };
     }
@@ -200,6 +211,7 @@ enum SystemPermission: string
             'archive',
             'recycle_bin',
             'shared_links',
+            'backups',
         ];
     }
 

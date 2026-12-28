@@ -33,6 +33,8 @@ class GetSystemSettingsAction
             organizationLogoUrl: $this->resolveNullableString($stored, SettingKey::ORGANIZATION_LOGO_URL),
             sharePortalTitle: $this->resolveString($stored, SettingKey::SHARE_PORTAL_TITLE)
                 ?? (SettingKey::SHARE_PORTAL_TITLE->defaultString() ?? 'بوابة مشاركة الملفات الآمنة'),
+            backupScheduleTime: $this->resolveString($stored, SettingKey::BACKUP_SCHEDULE_TIME)
+                ?? (SettingKey::BACKUP_SCHEDULE_TIME->defaultString() ?? '02:00'),
         );
     }
 

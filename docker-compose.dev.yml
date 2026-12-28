@@ -81,6 +81,19 @@ services:
       AWS_S3_FORCE_IPV4: ${AWS_S3_FORCE_IPV4:-true}
       AWS_S3_RETRIES: ${AWS_S3_RETRIES:-2}
 
+      BACKUP_DISK: ${BACKUP_DISK:-backups_local}
+      BACKUP_QUEUE: ${BACKUP_QUEUE:-backups}
+      BACKUP_NAME: ${BACKUP_NAME:-wadi-alain-backups}
+      BACKUP_ARCHIVE_PASSWORD: ${BACKUP_ARCHIVE_PASSWORD:-}
+      BACKUP_AWS_ACCESS_KEY_ID: ${BACKUP_AWS_ACCESS_KEY_ID:-}
+      BACKUP_AWS_SECRET_ACCESS_KEY: ${BACKUP_AWS_SECRET_ACCESS_KEY:-}
+      BACKUP_AWS_DEFAULT_REGION: ${BACKUP_AWS_DEFAULT_REGION:-}
+      BACKUP_AWS_BUCKET: ${BACKUP_AWS_BUCKET:-}
+      BACKUP_AWS_PREFIX: ${BACKUP_AWS_PREFIX:-backups}
+      BACKUP_SCHEDULE_TIME: ${BACKUP_SCHEDULE_TIME:-02:00}
+      BACKUP_RESTORE_SKIP_SSL: ${BACKUP_RESTORE_SKIP_SSL:-true}
+      MYSQL_DUMP_EXTRA_OPTIONS: ${MYSQL_DUMP_EXTRA_OPTIONS:---quick --skip-lock-tables --no-tablespaces --skip-ssl-verify-server-cert}
+
       ORGANIZATION_NAME: ${ORGANIZATION_NAME:-مؤسسة وادي العين للتنمية الاجتماعية}
       ORGANIZATION_NAME_EN: ${ORGANIZATION_NAME_EN:-WADI AL AIN SOCIAL DEVELOPMENT ORG. (WASDO)}
       SHARE_PORTAL_TITLE_EN: ${SHARE_PORTAL_TITLE_EN:-Secure File Sharing Portal}
@@ -113,7 +126,7 @@ services:
     restart: unless-stopped
 
     working_dir: /var/www/html
-    command: php artisan queue:work --tries=3 --sleep=3 --timeout=60
+    command: php artisan queue:work --queue=backups,default --tries=3 --sleep=3 --timeout=600
 
     volumes:
       - ./routes:/var/www/html/routes
@@ -174,6 +187,19 @@ services:
       AWS_S3_TIMEOUT: ${AWS_S3_TIMEOUT:-20}
       AWS_S3_FORCE_IPV4: ${AWS_S3_FORCE_IPV4:-true}
       AWS_S3_RETRIES: ${AWS_S3_RETRIES:-2}
+
+      BACKUP_DISK: ${BACKUP_DISK:-backups_local}
+      BACKUP_QUEUE: ${BACKUP_QUEUE:-backups}
+      BACKUP_NAME: ${BACKUP_NAME:-wadi-alain-backups}
+      BACKUP_ARCHIVE_PASSWORD: ${BACKUP_ARCHIVE_PASSWORD:-}
+      BACKUP_AWS_ACCESS_KEY_ID: ${BACKUP_AWS_ACCESS_KEY_ID:-}
+      BACKUP_AWS_SECRET_ACCESS_KEY: ${BACKUP_AWS_SECRET_ACCESS_KEY:-}
+      BACKUP_AWS_DEFAULT_REGION: ${BACKUP_AWS_DEFAULT_REGION:-}
+      BACKUP_AWS_BUCKET: ${BACKUP_AWS_BUCKET:-}
+      BACKUP_AWS_PREFIX: ${BACKUP_AWS_PREFIX:-backups}
+      BACKUP_SCHEDULE_TIME: ${BACKUP_SCHEDULE_TIME:-02:00}
+      BACKUP_RESTORE_SKIP_SSL: ${BACKUP_RESTORE_SKIP_SSL:-true}
+      MYSQL_DUMP_EXTRA_OPTIONS: ${MYSQL_DUMP_EXTRA_OPTIONS:---quick --skip-lock-tables --no-tablespaces --skip-ssl-verify-server-cert}
 
       AI_PROVIDER: ${AI_PROVIDER:-groq}
       AI_MODEL: ${AI_MODEL:-openai/gpt-oss-120b}

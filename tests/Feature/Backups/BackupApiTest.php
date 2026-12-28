@@ -1,0 +1,175 @@
+<?php
+
+namespace Tests\Feature\Backups;
+
+use App\Models\User;
+use App\Modules\Backups\Application\Jobs\RestoreBackupJob;
+use App\Modules\Backups\Application\Jobs\RunBackupJob;
+use App\Modules\Backups\Application\Services\BackupFingerprintStore;
+use App\Modules\Backups\Domain\Contracts\BackupFingerprintCalculatorInterface;
+use App\Modules\Identity\Domain\Enums\SystemPermission;
+use Database\Seeders\RolesAndPermissionsSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
+use Laravel\Sanctum\Sanctum;
+use Spatie\Activitylog\Models\Activity;
+use Tests\TestCase;
+
+class BackupApiTest extends TestCase
+{
+    use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->seed(RolesAndPermissionsSeeder::class);
+    }
+
+    public function test_backup_endpoints_require_super_admin_and_enforce_exclusion_rules(): void
+    {
+        $regularUser = User::factory()->create(['is_active' => true, 'must_change_password' => false]);
+        $regularUser->givePermissionTo([
+            SystemPermission::BACKUPS_CREATE->value,
+            SystemPermission::BACKUPS_RESTORE->value,
+        ]);
+
+        // Unauthenticated -> 401
+        $this->postJson('/api/v1/backups')->assertUnauthorized();
+        $this->postJson('/api/v1/backups/restore', ['confirm' => true])->assertUnauthorized();
+
+        // Non-super-admin even with direct permissions -> 403
+        Sanctum::actingAs($regularUser, ['*']);
+        $this->postJson('/api/v1/backups')->assertForbidden();
+        $this->postJson('/api/v1/backups/restore', ['confirm' => true])->assertForbidden();
+
+        // Verify requested excluded tables & included user files
+        $excluded = (array) config('database.connections.mysql.dump.exclude_tables', []);
+        foreach ([
+            'activity_log',
+            'cache',
+            'cache_locks',
+            'sessions',
+            'jobs',
+            'job_batches',
+            'failed_jobs',
+            'password_reset_tokens',
+            'personal_access_tokens',
+            'agent_conversations',
+            'agent_conversation_messages',
+        ] as $table) {
+            $this->assertContains($table, $excluded, "Expected {$table} to be excluded from DB backups.");
+        }
+
+        $this->assertContains(
+            storage_path('app/private/users'),
+            (array) config('backup.backup.source.files.include', []),
+        );
+    }
+
+    public function test_super_admin_can_queue_manual_backup_and_restore_latest_backup(): void
+    {
+        Queue::fake();
+        Storage::fake('backups_local');
+        config([
+            'backup.disk' => 'backups_local',
+            'backup.queue' => 'backups',
+            'backup.backup.name' => 'wadi-alain-backups',
+        ]);
+
+        $admin = $this->actingAsSuperAdmin();
+
+        // 1. Trigger manual backup -> 202 Accepted & queued on `backups`
+        $this->postJson('/api/v1/backups')
+            ->assertStatus(202)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.status', 'queued')
+            ->assertJsonPath('data.disk', 'backups_local')
+            ->assertJsonPath('data.queue', 'backups');
+
+        Queue::assertPushedOn('backups', RunBackupJob::class, static fn (RunBackupJob $job): bool => $job->trigger === 'manual' && $job->actorId === $admin->id);
+
+        // 2. Restore without confirm=true -> 422
+        $this->postJson('/api/v1/backups/restore', [])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['confirm']);
+
+        // 3. Conflict 409 when backup lock is actively held
+        $lock = Cache::lock((string) config('backup.lock_key', 'system-backup:operation'), 60);
+        $this->assertTrue($lock->get());
+
+        try {
+            $this->postJson('/api/v1/backups')
+                ->assertConflict()
+                ->assertJsonPath('errors.code', 'BACKUP_IN_PROGRESS');
+        } finally {
+            $lock->release();
+        }
+    }
+
+    public function test_super_admin_restore_handles_missing_backup_and_queues_latest_valid_backup(): void
+    {
+        Queue::fake();
+        Storage::fake('backups_local');
+        config([
+            'backup.disk' => 'backups_local',
+            'backup.queue' => 'backups',
+            'backup.backup.name' => 'wadi-alain-backups',
+        ]);
+
+        $admin = $this->actingAsSuperAdmin();
+
+        // 1. Restore when no backup exists -> 404
+        $this->postJson('/api/v1/backups/restore', ['confirm' => true])
+            ->assertNotFound()
+            ->assertJsonPath('errors.code', 'BACKUP_NOT_FOUND');
+
+        // 2. Restore with valid backup present -> 202 Accepted & queued
+        Storage::disk('backups_local')->put('wadi-alain-backups/backup-latest.zip', 'zip-bytes');
+
+        $this->postJson('/api/v1/backups/restore', ['confirm' => true])
+            ->assertStatus(202)
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('data.status', 'queued');
+
+        Queue::assertPushedOn('backups', RestoreBackupJob::class, static fn (RestoreBackupJob $job): bool => $job->backupPath === 'wadi-alain-backups/backup-latest.zip' && $job->actorId === $admin->id);
+
+        $this->assertTrue(Activity::query()->where('log_name', 'backups')->where('event', 'backup_restore_requested')->exists());
+    }
+
+    public function test_manual_backup_stops_with_confirmation_when_identical_and_proceeds_with_confirm_true(): void
+    {
+        Queue::fake();
+        Storage::fake('backups_local');
+        config([
+            'backup.disk' => 'backups_local',
+            'backup.queue' => 'backups',
+            'backup.backup.name' => 'wadi-alain-backups',
+        ]);
+
+        $this->actingAsSuperAdmin();
+
+        Storage::disk('backups_local')->put('wadi-alain-backups/backup-existing.zip', 'zip-bytes');
+        (new BackupFingerprintStore)->save('backups_local', 'wadi-alain-backups/backup-existing.zip', 'same-hash-123');
+
+        $calculator = \Mockery::mock(BackupFingerprintCalculatorInterface::class);
+        $calculator->shouldReceive('calculate')->once()->andReturn('same-hash-123');
+        $this->app->instance(BackupFingerprintCalculatorInterface::class, $calculator);
+
+        // 1. Without confirm -> 409 BACKUP_UNCHANGED with requires_confirmation = true, no job queued
+        $this->postJson('/api/v1/backups')
+            ->assertConflict()
+            ->assertJsonPath('errors.code', 'BACKUP_UNCHANGED')
+            ->assertJsonPath('errors.requires_confirmation', true);
+
+        Queue::assertNothingPushed();
+
+        // 2. With confirm: true -> bypasses check, queues RunBackupJob with force = true
+        $this->postJson('/api/v1/backups', ['confirm' => true])
+            ->assertStatus(202)
+            ->assertJsonPath('data.status', 'queued');
+
+        Queue::assertPushedOn('backups', RunBackupJob::class, static fn (RunBackupJob $job): bool => $job->trigger === 'manual' && $job->force === true);
+    }
+}

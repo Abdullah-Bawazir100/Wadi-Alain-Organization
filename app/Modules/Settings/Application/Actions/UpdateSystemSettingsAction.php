@@ -103,6 +103,13 @@ class UpdateSystemSettingsAction
                 'stored' => $dto->sharePortalTitle,
                 'provided' => $dto->sharePortalTitle !== null,
             ],
+            SettingKey::BACKUP_SCHEDULE_TIME->value => [
+                'enum' => SettingKey::BACKUP_SCHEDULE_TIME,
+                'old' => $current->backupScheduleTime,
+                'new' => $dto->backupScheduleTime,
+                'stored' => $dto->backupScheduleTime,
+                'provided' => $dto->backupScheduleTime !== null,
+            ],
         ];
 
         $toUpsert = [];
