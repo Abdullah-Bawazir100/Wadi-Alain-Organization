@@ -19,6 +19,7 @@ final readonly class SystemSettingsDTO
         public string $organizationName = 'مؤسسة وادي العين للتنمية الاجتماعية',
         public ?string $organizationLogoUrl = null,
         public string $sharePortalTitle = 'بوابة مشاركة الملفات الآمنة',
+        public string $backupScheduleTime = '02:00',
     ) {}
 
     /**
@@ -33,7 +34,8 @@ final readonly class SystemSettingsDTO
      *     share_allow_download: bool,
      *     organization_name: string,
      *     organization_logo_url: ?string,
-     *     share_portal_title: string
+     *     share_portal_title: string,
+     *     backup_schedule_time: string
      * }
      */
     public function toArray(): array
@@ -50,6 +52,7 @@ final readonly class SystemSettingsDTO
             'organization_name' => $this->organizationName,
             'organization_logo_url' => $this->organizationLogoUrl,
             'share_portal_title' => $this->sharePortalTitle,
+            'backup_schedule_time' => $this->backupScheduleTime,
         ];
     }
 }

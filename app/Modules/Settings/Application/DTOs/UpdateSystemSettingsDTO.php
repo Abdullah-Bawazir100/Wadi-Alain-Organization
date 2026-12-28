@@ -20,6 +20,7 @@ final readonly class UpdateSystemSettingsDTO
         public bool $hasOrganizationLogoUrl = false,
         public ?string $organizationLogoUrl = null,
         public ?string $sharePortalTitle = null,
+        public ?string $backupScheduleTime = null,
     ) {}
 
     /**
@@ -70,6 +71,9 @@ final readonly class UpdateSystemSettingsDTO
             organizationLogoUrl: ($rawLogo !== null && $rawLogo !== '') ? $rawLogo : null,
             sharePortalTitle: array_key_exists('share_portal_title', $data) && is_string($data['share_portal_title']) && trim($data['share_portal_title']) !== ''
                 ? trim($data['share_portal_title'])
+                : null,
+            backupScheduleTime: array_key_exists('backup_schedule_time', $data) && is_string($data['backup_schedule_time']) && trim($data['backup_schedule_time']) !== ''
+                ? trim($data['backup_schedule_time'])
                 : null,
         );
     }

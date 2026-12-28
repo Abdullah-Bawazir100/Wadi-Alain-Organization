@@ -31,6 +31,7 @@ class UpdateSystemSettingsRequest extends FormRequest
             'organization_name' => ['sometimes', 'required', 'string', 'min:2', 'max:150'],
             'organization_logo_url' => ['sometimes', 'nullable', 'string', 'max:500'],
             'share_portal_title' => ['sometimes', 'required', 'string', 'min:2', 'max:150'],
+            'backup_schedule_time' => ['sometimes', 'required', 'string', 'date_format:H:i'],
         ];
     }
 
@@ -49,6 +50,7 @@ class UpdateSystemSettingsRequest extends FormRequest
                 'organization_name',
                 'organization_logo_url',
                 'share_portal_title',
+                'backup_schedule_time',
             ];
 
             $hasAny = false;
@@ -106,6 +108,10 @@ class UpdateSystemSettingsRequest extends FormRequest
             'organization_logo_url.max' => 'رابط شعار المؤسسة يجب ألا يتجاوز 500 حرف.',
             'share_portal_title.min' => 'عنوان بوابة المشاركة يجب ألا يقل عن حرفين.',
             'share_portal_title.max' => 'عنوان بوابة المشاركة يجب ألا يتجاوز 150 حرفا.',
+
+            'backup_schedule_time.required' => 'توقيت النسخ الاحتياطي التلقائي مطلوب.',
+            'backup_schedule_time.string' => 'توقيت النسخ الاحتياطي التلقائي يجب أن يكون نصا.',
+            'backup_schedule_time.date_format' => 'توقيت النسخ الاحتياطي التلقائي يجب أن يكون بصيغة 24 ساعة مثل 02:00.',
         ];
     }
 }

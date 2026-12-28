@@ -62,6 +62,25 @@ return [
             'options' => extension_loaded('pdo_mysql') ? array_filter([
                 (PHP_VERSION_ID >= 80500 ? Mysql::ATTR_SSL_CA : PDO::MYSQL_ATTR_SSL_CA) => env('MYSQL_ATTR_SSL_CA'),
             ]) : [],
+            'dump' => [
+                'dump_binary_path' => env('MYSQL_DUMP_BINARY_PATH', ''),
+                'use_single_transaction' => true,
+                'timeout' => (int) env('BACKUP_DUMP_TIMEOUT_SECONDS', 300),
+                'add_extra_option' => env('MYSQL_DUMP_EXTRA_OPTIONS', '--quick --skip-lock-tables --no-tablespaces'),
+                'exclude_tables' => [
+                    'activity_log',
+                    'cache',
+                    'cache_locks',
+                    'sessions',
+                    'jobs',
+                    'job_batches',
+                    'failed_jobs',
+                    'password_reset_tokens',
+                    'personal_access_tokens',
+                    'agent_conversations',
+                    'agent_conversation_messages',
+                ],
+            ],
         ],
 
         'mariadb' => [
@@ -82,6 +101,25 @@ return [
             'options' => extension_loaded('pdo_mysql') ? array_filter([
                 (PHP_VERSION_ID >= 80500 ? Mysql::ATTR_SSL_CA : PDO::MYSQL_ATTR_SSL_CA) => env('MYSQL_ATTR_SSL_CA'),
             ]) : [],
+            'dump' => [
+                'dump_binary_path' => env('MYSQL_DUMP_BINARY_PATH', ''),
+                'use_single_transaction' => true,
+                'timeout' => (int) env('BACKUP_DUMP_TIMEOUT_SECONDS', 300),
+                'add_extra_option' => env('MYSQL_DUMP_EXTRA_OPTIONS', '--quick --skip-lock-tables --no-tablespaces'),
+                'exclude_tables' => [
+                    'activity_log',
+                    'cache',
+                    'cache_locks',
+                    'sessions',
+                    'jobs',
+                    'job_batches',
+                    'failed_jobs',
+                    'password_reset_tokens',
+                    'personal_access_tokens',
+                    'agent_conversations',
+                    'agent_conversation_messages',
+                ],
+            ],
         ],
 
         'pgsql' => [

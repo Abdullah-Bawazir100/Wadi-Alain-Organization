@@ -4,6 +4,7 @@ use App\Modules\ActivityLogs\Infrastructure\Providers\ActivityLogServiceProvider
 use App\Modules\AI\Infrastructure\Providers\AiModuleServiceProvider;
 use App\Modules\Archive\Infrastructure\Providers\ArchiveServiceProvider;
 use App\Modules\Auth\Infrastructure\Providers\AuthServiceProvider;
+use App\Modules\Backups\Infrastructure\Providers\BackupServiceProvider;
 use App\Modules\Departments\Infrastructure\Providers\DepartmentServiceProvider;
 use App\Modules\Home\Infrastructure\Providers\HomeServiceProvider;
 use App\Modules\Identity\Infrastructure\Providers\IdentityServiceProvider;
@@ -19,6 +20,7 @@ return [
     AiModuleServiceProvider::class,
     ArchiveServiceProvider::class,
     AuthServiceProvider::class,
+    BackupServiceProvider::class,
     DepartmentServiceProvider::class,
     HomeServiceProvider::class,
     IdentityServiceProvider::class,
