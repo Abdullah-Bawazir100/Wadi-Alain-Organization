@@ -9,6 +9,7 @@ final readonly class UpdateSharedLinkDTO
         public ?string $title = null,
         public bool $hasTitle = false,
         public ?int $durationHours = null,
+        public ?bool $neverExpires = null,
         public ?bool $allowView = null,
         public ?bool $allowDownload = null,
         public bool $hasPassword = false,

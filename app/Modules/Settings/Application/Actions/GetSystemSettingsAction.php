@@ -28,6 +28,7 @@ class GetSystemSettingsAction
             shareDownloadUrlTtlMinutes: $this->resolveInt($stored, SettingKey::SHARE_DOWNLOAD_URL_TTL_MINUTES),
             shareAllowPasswordProtection: $this->resolveBool($stored, SettingKey::SHARE_ALLOW_PASSWORD_PROTECTION),
             shareAllowDownload: $this->resolveBool($stored, SettingKey::SHARE_ALLOW_DOWNLOAD),
+            shareAllowNeverExpires: $this->resolveBool($stored, SettingKey::SHARE_ALLOW_NEVER_EXPIRES),
             organizationName: $this->resolveString($stored, SettingKey::ORGANIZATION_NAME)
                 ?? (SettingKey::ORGANIZATION_NAME->defaultString() ?? 'مؤسسة وادي العين للتنمية الاجتماعية'),
             organizationLogoUrl: $this->resolveNullableString($stored, SettingKey::ORGANIZATION_LOGO_URL),

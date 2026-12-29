@@ -23,6 +23,13 @@ enum ActivityEvent: string
     case PASSWORD_CHANGED = 'password_changed';
     case PASSWORD_RESET_REQUESTED = 'password_reset_requested';
     case LOGIN_LOCKED = 'login_locked';
+    case BACKUP_REQUESTED = 'backup_requested';
+    case BACKUP_COMPLETED = 'backup_completed';
+    case BACKUP_FAILED = 'backup_failed';
+    case BACKUP_SKIPPED_UNCHANGED = 'backup_skipped_unchanged';
+    case BACKUP_RESTORE_REQUESTED = 'backup_restore_requested';
+    case BACKUP_RESTORED = 'backup_restored';
+    case BACKUP_RESTORE_FAILED = 'backup_restore_failed';
 
     public function label(): string
     {
@@ -46,6 +53,13 @@ enum ActivityEvent: string
             self::PASSWORD_CHANGED => 'تغيير كلمة المرور',
             self::PASSWORD_RESET_REQUESTED => 'طلب استعادة كلمة المرور',
             self::LOGIN_LOCKED => 'إقفال تسجيل الدخول',
+            self::BACKUP_REQUESTED => 'طلب نسخة احتياطية',
+            self::BACKUP_COMPLETED => 'اكتمال نسخة احتياطية',
+            self::BACKUP_FAILED => 'فشل نسخة احتياطية',
+            self::BACKUP_SKIPPED_UNCHANGED => 'تخطي نسخة احتياطية (لا تغييرات)',
+            self::BACKUP_RESTORE_REQUESTED => 'طلب استعادة نسخة احتياطية',
+            self::BACKUP_RESTORED => 'استعادة نسخة احتياطية',
+            self::BACKUP_RESTORE_FAILED => 'فشل استعادة نسخة احتياطية',
         };
     }
 

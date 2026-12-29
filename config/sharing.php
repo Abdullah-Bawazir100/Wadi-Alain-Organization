@@ -30,6 +30,8 @@ return [
 
     'allow_download' => (bool) env('SHARE_ALLOW_DOWNLOAD', true),
 
+    'allow_never_expires' => (bool) env('SHARE_ALLOW_NEVER_EXPIRES', true),
+
     'unlock_token_ttl_minutes' => max(5, (int) env('SHARE_UNLOCK_TOKEN_TTL_MINUTES', 60)),
 
     /*

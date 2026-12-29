@@ -14,6 +14,7 @@ use App\Modules\Archive\Domain\Repositories\FolderRepositoryInterface;
 use App\Modules\SharedLinks\Application\DTOs\CreateSharedLinkDTO;
 use App\Modules\SharedLinks\Domain\Contracts\ShareTokenGeneratorInterface;
 use App\Modules\SharedLinks\Domain\Enums\ShareResourceType;
+use App\Modules\SharedLinks\Domain\Exceptions\NeverExpiresDisabledException;
 use App\Modules\SharedLinks\Domain\Exceptions\PasswordProtectionDisabledException;
 use App\Modules\SharedLinks\Domain\Exceptions\ProtectedShareTargetException;
 use App\Modules\SharedLinks\Domain\Exceptions\ShareDownloadDisabledException;
@@ -52,11 +53,20 @@ class CreateSharedLinkAction
      * @throws UnauthorizedDepartmentFolderAccessException
      * @throws SharedResourceUnavailableException
      * @throws PasswordProtectionDisabledException
+     * @throws NeverExpiresDisabledException
      * @throws ShareDownloadDisabledException
      */
     public function execute(CreateSharedLinkDTO $dto, ?User $actor = null): array
     {
-        $durationHours = max(1, $dto->durationHours ?? $this->settings->defaultDurationHours());
+        if ($dto->neverExpires) {
+            if (! $this->settings->allowNeverExpires()) {
+                throw new NeverExpiresDisabledException;
+            }
+
+            $durationHours = null;
+        } else {
+            $durationHours = max(1, $dto->durationHours ?? $this->settings->defaultDurationHours());
+        }
 
         $cleanPassword = $dto->password !== null && trim($dto->password) !== ''
             ? $dto->password
@@ -104,7 +114,7 @@ class CreateSharedLinkAction
 
         $plainToken = $this->tokenGenerator->generatePlainToken();
         $tokenHash = $this->tokenGenerator->hashToken($plainToken);
-        $expiresAt = now()->addHours($durationHours);
+        $expiresAt = $durationHours !== null ? now()->addHours($durationHours) : null;
 
         $sharedLink = $this->sharedLinkRepository->create([
             'token_hash' => $tokenHash,
@@ -132,6 +142,7 @@ class CreateSharedLinkAction
                 'resource_id' => $sharedLink->resource_id,
                 'department_id' => $sharedLink->department_id,
                 'duration_hours' => $durationHours,
+                'never_expires' => $dto->neverExpires,
                 'allow_view' => $sharedLink->allow_view,
                 'allow_download' => $sharedLink->allow_download,
                 'password_protected' => $sharedLink->requiresPassword(),

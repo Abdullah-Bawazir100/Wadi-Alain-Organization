@@ -17,6 +17,8 @@ interface SharingSettingsProviderInterface
 
     public function allowDownloadByDefault(): bool;
 
+    public function allowNeverExpires(): bool;
+
     public function organizationName(): string;
 
     public function organizationLogoUrl(): ?string;

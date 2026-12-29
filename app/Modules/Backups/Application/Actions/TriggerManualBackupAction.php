@@ -9,6 +9,7 @@ use App\Modules\Backups\Domain\Exceptions\BackupInProgressException;
 use App\Modules\Backups\Domain\Exceptions\BackupUnchangedException;
 use App\Shared\ActivityLog\Contracts\ActivityLoggerInterface;
 use App\Shared\ActivityLog\DTOs\RecordActivityDTO;
+use App\Shared\ActivityLog\Enums\ActivityEvent;
 use Illuminate\Support\Facades\Cache;
 
 class TriggerManualBackupAction
@@ -51,7 +52,7 @@ class TriggerManualBackupAction
 
         $this->activityLogger->record(new RecordActivityDTO(
             logName: 'backups',
-            event: 'backup_requested',
+            event: ActivityEvent::BACKUP_REQUESTED->value,
             description: 'تم طلب إنشاء نسخة احتياطية يدوية وإضافتها إلى طابور المعالجة.',
             causer: $actor,
             properties: [

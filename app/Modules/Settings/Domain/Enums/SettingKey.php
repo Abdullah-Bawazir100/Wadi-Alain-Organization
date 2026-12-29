@@ -14,6 +14,7 @@ enum SettingKey: string
     case SHARE_DOWNLOAD_URL_TTL_MINUTES = 'share_download_url_ttl_minutes';
     case SHARE_ALLOW_PASSWORD_PROTECTION = 'share_allow_password_protection';
     case SHARE_ALLOW_DOWNLOAD = 'share_allow_download';
+    case SHARE_ALLOW_NEVER_EXPIRES = 'share_allow_never_expires';
 
     // Institutional Branding
     case ORGANIZATION_NAME = 'organization_name';
@@ -34,7 +35,8 @@ enum SettingKey: string
             self::SHARE_ALLOWED_DURATIONS_HOURS,
             self::SHARE_DOWNLOAD_URL_TTL_MINUTES,
             self::SHARE_ALLOW_PASSWORD_PROTECTION,
-            self::SHARE_ALLOW_DOWNLOAD => 'sharing',
+            self::SHARE_ALLOW_DOWNLOAD,
+            self::SHARE_ALLOW_NEVER_EXPIRES => 'sharing',
 
             self::ORGANIZATION_NAME,
             self::ORGANIZATION_LOGO_URL,
@@ -56,6 +58,7 @@ enum SettingKey: string
             self::SHARE_DOWNLOAD_URL_TTL_MINUTES => 'مدة صلاحية رابط تنزيل الملف بالدقائق',
             self::SHARE_ALLOW_PASSWORD_PROTECTION => 'السماح بحماية روابط المشاركة بكلمة مرور',
             self::SHARE_ALLOW_DOWNLOAD => 'السماح الافتراضي بتنزيل الملفات المشاركة',
+            self::SHARE_ALLOW_NEVER_EXPIRES => 'السماح بإنشاء روابط مشاركة مفتوحة المدة',
 
             self::ORGANIZATION_NAME => 'اسم المؤسسة',
             self::ORGANIZATION_LOGO_URL => 'رابط شعار المؤسسة',
@@ -82,6 +85,7 @@ enum SettingKey: string
         return match ($this) {
             self::SHARE_ALLOW_PASSWORD_PROTECTION => $this->configBool('sharing.allow_password_protection', true),
             self::SHARE_ALLOW_DOWNLOAD => $this->configBool('sharing.allow_download', true),
+            self::SHARE_ALLOW_NEVER_EXPIRES => $this->configBool('sharing.allow_never_expires', true),
             default => false,
         };
     }
@@ -138,7 +142,8 @@ enum SettingKey: string
             self::SHARE_ALLOWED_DURATIONS_HOURS => (string) json_encode($this->defaultIntList()),
 
             self::SHARE_ALLOW_PASSWORD_PROTECTION,
-            self::SHARE_ALLOW_DOWNLOAD => $this->defaultBool() ? '1' : '0',
+            self::SHARE_ALLOW_DOWNLOAD,
+            self::SHARE_ALLOW_NEVER_EXPIRES => $this->defaultBool() ? '1' : '0',
 
             self::ORGANIZATION_NAME,
             self::ORGANIZATION_LOGO_URL,

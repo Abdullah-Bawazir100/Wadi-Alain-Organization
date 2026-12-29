@@ -36,6 +36,11 @@ class DatabaseSharingSettingsProvider implements SharingSettingsProviderInterfac
         return $this->getSystemSettingsAction->execute()->shareAllowDownload;
     }
 
+    public function allowNeverExpires(): bool
+    {
+        return $this->getSystemSettingsAction->execute()->shareAllowNeverExpires;
+    }
+
     public function organizationName(): string
     {
         return $this->getSystemSettingsAction->execute()->organizationName;

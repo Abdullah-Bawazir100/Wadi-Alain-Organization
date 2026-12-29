@@ -9,6 +9,7 @@ use App\Modules\Backups\Domain\Exceptions\BackupInProgressException;
 use App\Modules\Backups\Domain\Exceptions\BackupNotFoundException;
 use App\Shared\ActivityLog\Contracts\ActivityLoggerInterface;
 use App\Shared\ActivityLog\DTOs\RecordActivityDTO;
+use App\Shared\ActivityLog\Enums\ActivityEvent;
 use Illuminate\Support\Facades\Cache;
 
 class RestoreLatestBackupAction
@@ -49,7 +50,7 @@ class RestoreLatestBackupAction
 
         $this->activityLogger->record(new RecordActivityDTO(
             logName: 'backups',
-            event: 'backup_restore_requested',
+            event: ActivityEvent::BACKUP_RESTORE_REQUESTED->value,
             description: 'تم طلب استعادة أحدث نسخة احتياطية وإضافتها إلى طابور المعالجة.',
             causer: $actor,
             properties: [

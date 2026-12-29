@@ -28,6 +28,7 @@ class UpdateSystemSettingsRequest extends FormRequest
             'share_download_url_ttl_minutes' => ['sometimes', 'integer', 'min:1', 'max:60'],
             'share_allow_password_protection' => ['sometimes', 'boolean'],
             'share_allow_download' => ['sometimes', 'boolean'],
+            'share_allow_never_expires' => ['sometimes', 'boolean'],
             'organization_name' => ['sometimes', 'required', 'string', 'min:2', 'max:150'],
             'organization_logo_url' => ['sometimes', 'nullable', 'string', 'max:500'],
             'share_portal_title' => ['sometimes', 'required', 'string', 'min:2', 'max:150'],
@@ -47,6 +48,7 @@ class UpdateSystemSettingsRequest extends FormRequest
                 'share_download_url_ttl_minutes',
                 'share_allow_password_protection',
                 'share_allow_download',
+                'share_allow_never_expires',
                 'organization_name',
                 'organization_logo_url',
                 'share_portal_title',
@@ -102,6 +104,7 @@ class UpdateSystemSettingsRequest extends FormRequest
 
             'share_allow_password_protection.boolean' => 'خيار تفعيل كلمة مرور المشاركة يجب أن يكون قيمة منطقية.',
             'share_allow_download.boolean' => 'خيار السماح بالتنزيل يجب أن يكون قيمة منطقية.',
+            'share_allow_never_expires.boolean' => 'خيار السماح بالروابط مفتوحة المدة يجب أن يكون قيمة منطقية.',
 
             'organization_name.min' => 'اسم المؤسسة يجب ألا يقل عن حرفين.',
             'organization_name.max' => 'اسم المؤسسة يجب ألا يتجاوز 150 حرفا.',
