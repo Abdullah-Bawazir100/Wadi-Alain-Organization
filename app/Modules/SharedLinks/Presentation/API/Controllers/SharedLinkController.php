@@ -59,6 +59,7 @@ class SharedLinkController extends Controller
             allowDownload: $request->has('allow_download') ? $request->boolean('allow_download') : null,
             password: isset($validated['password']) && is_string($validated['password']) ? $validated['password'] : null,
             title: isset($validated['title']) && is_string($validated['title']) ? $validated['title'] : null,
+            neverExpires: $request->boolean('never_expires'),
         );
 
         $result = $this->createSharedLinkAction->execute($dto, $actor);
@@ -81,6 +82,7 @@ class SharedLinkController extends Controller
             title: isset($validated['title']) && is_string($validated['title']) ? $validated['title'] : null,
             hasTitle: $request->has('title'),
             durationHours: isset($validated['duration_hours']) ? (int) $validated['duration_hours'] : null,
+            neverExpires: $request->has('never_expires') ? $request->boolean('never_expires') : null,
             allowView: $request->has('allow_view') ? $request->boolean('allow_view') : null,
             allowDownload: $request->has('allow_download') ? $request->boolean('allow_download') : null,
             hasPassword: $request->has('password'),

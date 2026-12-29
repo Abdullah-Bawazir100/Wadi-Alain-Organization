@@ -759,4 +759,92 @@ class SharedLinksApiTest extends TestCase
             ->assertJsonPath('data.status', 'error')
             ->assertJsonPath('data.error_code', 'SHARED_LINK_REVOKED');
     }
+
+    public function test_unlimited_shared_links_support_create_filter_update_portal_and_setting_guard(): void
+    {
+        $this->actingAsSuperAdmin();
+
+        $rootId = (int) $this->postJson('/api/v1/archive/folders', ['name' => 'ملفات دائمة'])->json('data.id');
+        $file = $this->uploadMockedFile($rootId, 'handbook.pdf', 'application/pdf', 256);
+
+        // 1. Conflicting never_expires + duration_hours -> 422
+        $this->postJson('/api/v1/shares', [
+            'resource_type' => 'file',
+            'resource_id' => $file->id,
+            'never_expires' => true,
+            'duration_hours' => 24,
+        ])->assertUnprocessable()->assertJsonValidationErrors(['duration_hours']);
+
+        // 2. Create unlimited shared link -> expires_at is null, never_expires is true
+        $createRes = $this->postJson('/api/v1/shares', [
+            'resource_type' => 'file',
+            'resource_id' => $file->id,
+            'never_expires' => true,
+            'title' => 'دليل دائم',
+        ])->assertCreated()
+            ->assertJsonPath('data.expires_at', null)
+            ->assertJsonPath('data.never_expires', true)
+            ->assertJsonPath('data.status', 'active');
+
+        $shareUuid = (string) $createRes->json('data.id');
+        $shareUrl = (string) $createRes->json('data.share_url');
+        $token = basename((string) parse_url($shareUrl, PHP_URL_PATH));
+
+        // 3. Appears in ?status=active and NOT in ?status=expired
+        $this->getJson('/api/v1/shares?status=active')
+            ->assertOk()
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0.id', $shareUuid)
+            ->assertJsonPath('data.0.never_expires', true);
+
+        $this->getJson('/api/v1/shares?status=expired')
+            ->assertOk()
+            ->assertJsonPath('meta.total', 0);
+
+        // 4. Public portal displays open-validity badge
+        auth()->forgetGuards();
+        $this->withoutToken()->get("/share/{$token}")
+            ->assertOk()
+            ->assertSee('صلاحية مفتوحة');
+
+        // 5. Convert unlimited -> limited (48h)
+        $this->actingAsSuperAdmin();
+        $toLimited = $this->patchJson("/api/v1/shares/{$shareUuid}", [
+            'duration_hours' => 48,
+        ])->assertOk()
+            ->assertJsonPath('data.never_expires', false);
+        $this->assertNotNull($toLimited->json('data.expires_at'));
+
+        // 6. Convert limited -> unlimited
+        $this->patchJson("/api/v1/shares/{$shareUuid}", [
+            'never_expires' => true,
+        ])->assertOk()
+            ->assertJsonPath('data.expires_at', null)
+            ->assertJsonPath('data.never_expires', true);
+
+        // 7. Convert unlimited -> default limited using never_expires=false
+        $toDefaultLimited = $this->patchJson("/api/v1/shares/{$shareUuid}", [
+            'never_expires' => false,
+        ])->assertOk()
+            ->assertJsonPath('data.never_expires', false);
+        $this->assertNotNull($toDefaultLimited->json('data.expires_at'));
+
+        // 8. Disabling share_allow_never_expires in settings blocks create & update with 403
+        $this->patchJson('/api/v1/settings', [
+            'share_allow_never_expires' => false,
+        ])->assertOk()
+            ->assertJsonPath('data.share_allow_never_expires', false);
+
+        $this->postJson('/api/v1/shares', [
+            'resource_type' => 'file',
+            'resource_id' => $file->id,
+            'never_expires' => true,
+        ])->assertForbidden()
+            ->assertJsonPath('errors.code', 'SHARE_NEVER_EXPIRES_DISABLED');
+
+        $this->patchJson("/api/v1/shares/{$shareUuid}", [
+            'never_expires' => true,
+        ])->assertForbidden()
+            ->assertJsonPath('errors.code', 'SHARE_NEVER_EXPIRES_DISABLED');
+    }
 }

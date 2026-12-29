@@ -55,6 +55,7 @@ class SharedLinkResource extends JsonResource
             'download_count' => (int) $this->download_count,
             'last_accessed_at' => $this->last_accessed_at?->toISOString(),
             'expires_at' => $this->expires_at?->toISOString(),
+            'never_expires' => $this->expires_at === null,
             'revoked_at' => $this->revoked_at?->toISOString(),
             'created_at' => $this->created_at?->toISOString(),
             'updated_at' => $this->updated_at?->toISOString(),

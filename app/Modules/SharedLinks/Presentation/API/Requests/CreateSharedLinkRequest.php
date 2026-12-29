@@ -22,6 +22,7 @@ class CreateSharedLinkRequest extends FormRequest
             'resource_type' => ['required', 'string', 'in:folder,file'],
             'resource_id' => ['required', 'integer', 'min:1'],
             'duration_hours' => ['nullable', 'integer', 'min:1', 'max:8760'],
+            'never_expires' => ['sometimes', 'boolean'],
             'allow_view' => ['nullable', 'boolean'],
             'allow_download' => ['nullable', 'boolean'],
             'password' => ['nullable', 'string', 'min:4', 'max:100'],
@@ -39,6 +40,10 @@ class CreateSharedLinkRequest extends FormRequest
             if (! $allowView && ! $allowDownload) {
                 $validator->errors()->add('allow_view', 'يجب تفعيل خيار العرض أو التنزيل على الأقل.');
             }
+
+            if ($this->boolean('never_expires') && $this->filled('duration_hours')) {
+                $validator->errors()->add('duration_hours', 'لا يمكن تحديد مدة بالساعات عند تفعيل خيار المدة المفتوحة.');
+            }
         });
     }
 
@@ -54,6 +59,7 @@ class CreateSharedLinkRequest extends FormRequest
             'resource_id.integer' => 'معرف المورد يجب أن يكون رقما صحيحا.',
             'resource_id.min' => 'معرف المورد غير صالح.',
             'duration_hours.integer' => 'مدة المشاركة يجب أن تكون رقما صحيحا بالساعات.',
+            'never_expires.boolean' => 'خيار المدة المفتوحة يجب أن يكون قيمة منطقية.',
             'allow_view.boolean' => 'حقل السماح بالعرض يجب أن يكون قيمة منطقية.',
             'allow_download.boolean' => 'حقل السماح بالتنزيل يجب أن يكون قيمة منطقية.',
             'password.min' => 'كلمة مرور رابط المشاركة يجب ألا تقل عن 4 أحرف.',

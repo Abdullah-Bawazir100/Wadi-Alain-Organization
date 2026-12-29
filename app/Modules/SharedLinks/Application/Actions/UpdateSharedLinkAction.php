@@ -5,6 +5,7 @@ namespace App\Modules\SharedLinks\Application\Actions;
 use App\Models\SharedLink;
 use App\Models\User;
 use App\Modules\SharedLinks\Application\DTOs\UpdateSharedLinkDTO;
+use App\Modules\SharedLinks\Domain\Exceptions\NeverExpiresDisabledException;
 use App\Modules\SharedLinks\Domain\Exceptions\PasswordProtectionDisabledException;
 use App\Modules\SharedLinks\Domain\Exceptions\SharedLinkNotFoundException;
 use App\Modules\SharedLinks\Domain\Exceptions\SharedLinkRevokedException;
@@ -33,6 +34,7 @@ class UpdateSharedLinkAction
      * @throws ShareOutOfScopeException
      * @throws SharedLinkRevokedException
      * @throws PasswordProtectionDisabledException
+     * @throws NeverExpiresDisabledException
      * @throws ShareDownloadDisabledException
      */
     public function execute(UpdateSharedLinkDTO $dto, ?User $actor = null): SharedLink
@@ -55,8 +57,16 @@ class UpdateSharedLinkAction
             $attributes['title'] = $dto->title !== null && trim($dto->title) !== '' ? trim($dto->title) : null;
         }
 
-        if ($dto->durationHours !== null) {
+        if ($dto->neverExpires === true) {
+            if (! $this->settings->allowNeverExpires()) {
+                throw new NeverExpiresDisabledException;
+            }
+
+            $attributes['expires_at'] = null;
+        } elseif ($dto->durationHours !== null) {
             $attributes['expires_at'] = Carbon::now()->addHours(max(1, $dto->durationHours));
+        } elseif ($dto->neverExpires === false && ($link->getAttributes()['expires_at'] ?? null) === null) {
+            $attributes['expires_at'] = Carbon::now()->addHours(max(1, $this->settings->defaultDurationHours()));
         }
 
         $resultingAllowView = $dto->allowView ?? (bool) $link->allow_view;
@@ -110,6 +120,7 @@ class UpdateSharedLinkAction
                 'allow_download' => $updated->allow_download,
                 'password_protected' => $updated->requiresPassword(),
                 'expires_at' => $rawExpiresAt !== null ? Carbon::parse($rawExpiresAt)->toISOString() : null,
+                'never_expires' => $rawExpiresAt === null,
             ],
         ));
 

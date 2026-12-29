@@ -62,10 +62,9 @@ class BackupApiTest extends TestCase
             $this->assertContains($table, $excluded, "Expected {$table} to be excluded from DB backups.");
         }
 
-        $this->assertContains(
-            storage_path('app/private/users'),
-            (array) config('backup.backup.source.files.include', []),
-        );
+        $includedFiles = (array) config('backup.backup.source.files.include', []);
+        $this->assertSame([], $includedFiles);
+        $this->assertNotContains(storage_path('app/private/users'), $includedFiles);
     }
 
     public function test_super_admin_can_queue_manual_backup_and_restore_latest_backup(): void

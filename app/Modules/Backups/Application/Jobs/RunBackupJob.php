@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Modules\Backups\Application\Services\BackupRetentionService;
 use App\Shared\ActivityLog\Contracts\ActivityLoggerInterface;
 use App\Shared\ActivityLog\DTOs\RecordActivityDTO;
+use App\Shared\ActivityLog\Enums\ActivityEvent;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -54,7 +55,7 @@ class RunBackupJob implements ShouldQueue
                 if ($inspection['unchanged']) {
                     $activityLogger->record(new RecordActivityDTO(
                         logName: 'backups',
-                        event: 'backup_skipped_unchanged',
+                        event: ActivityEvent::BACKUP_SKIPPED_UNCHANGED->value,
                         description: 'تم تخطي النسخة الاحتياطية التلقائية لعدم وجود تغييرات جديدة منذ آخر نسخة محفوظة.',
                         causer: $actor,
                         properties: [
@@ -71,7 +72,7 @@ class RunBackupJob implements ShouldQueue
 
             $activityLogger->record(new RecordActivityDTO(
                 logName: 'backups',
-                event: 'backup_completed',
+                event: ActivityEvent::BACKUP_COMPLETED->value,
                 description: $this->trigger === 'scheduled'
                     ? 'اكتملت النسخة الاحتياطية التلقائية وتم حذف النسخة القديمة بأمان.'
                     : 'اكتملت النسخة الاحتياطية اليدوية وتم حذف النسخة القديمة بأمان.',
@@ -91,7 +92,7 @@ class RunBackupJob implements ShouldQueue
 
             $activityLogger->record(new RecordActivityDTO(
                 logName: 'backups',
-                event: 'backup_failed',
+                event: ActivityEvent::BACKUP_FAILED->value,
                 description: 'فشل إنشاء النسخة الاحتياطية وتم الاحتفاظ بالنسخة القديمة دون حذف.',
                 causer: $actor,
                 properties: [

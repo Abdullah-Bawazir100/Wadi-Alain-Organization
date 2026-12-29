@@ -9,6 +9,7 @@ use App\Modules\Backups\Domain\Exceptions\BackupCorruptedException;
 use App\Modules\Backups\Domain\Exceptions\BackupFailedException;
 use App\Shared\ActivityLog\Contracts\ActivityLoggerInterface;
 use App\Shared\ActivityLog\DTOs\RecordActivityDTO;
+use App\Shared\ActivityLog\Enums\ActivityEvent;
 use App\Shared\Cache\Contracts\ResponseCacheInvalidatorInterface;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -84,7 +85,7 @@ class RestoreBackupJob implements ShouldQueue
 
             $activityLogger->record(new RecordActivityDTO(
                 logName: 'backups',
-                event: 'backup_restored',
+                event: ActivityEvent::BACKUP_RESTORED->value,
                 description: 'تمت استعادة النسخة الاحتياطية لقاعدة البيانات وملفات المستخدمين بنجاح.',
                 causer: $actor,
                 properties: [
@@ -100,7 +101,7 @@ class RestoreBackupJob implements ShouldQueue
             try {
                 $activityLogger->record(new RecordActivityDTO(
                     logName: 'backups',
-                    event: 'backup_restore_failed',
+                    event: ActivityEvent::BACKUP_RESTORE_FAILED->value,
                     description: 'فشلت عملية استعادة النسخة الاحتياطية.',
                     causer: $actor,
                     properties: [

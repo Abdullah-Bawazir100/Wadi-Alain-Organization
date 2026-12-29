@@ -16,6 +16,7 @@ final readonly class UpdateSystemSettingsDTO
         public ?int $shareDownloadUrlTtlMinutes = null,
         public ?bool $shareAllowPasswordProtection = null,
         public ?bool $shareAllowDownload = null,
+        public ?bool $shareAllowNeverExpires = null,
         public ?string $organizationName = null,
         public bool $hasOrganizationLogoUrl = false,
         public ?string $organizationLogoUrl = null,
@@ -63,6 +64,9 @@ final readonly class UpdateSystemSettingsDTO
                 : null,
             shareAllowDownload: array_key_exists('share_allow_download', $data) && $data['share_allow_download'] !== null
                 ? filter_var($data['share_allow_download'], FILTER_VALIDATE_BOOLEAN)
+                : null,
+            shareAllowNeverExpires: array_key_exists('share_allow_never_expires', $data) && $data['share_allow_never_expires'] !== null
+                ? filter_var($data['share_allow_never_expires'], FILTER_VALIDATE_BOOLEAN)
                 : null,
             organizationName: array_key_exists('organization_name', $data) && is_string($data['organization_name']) && trim($data['organization_name']) !== ''
                 ? trim($data['organization_name'])

@@ -82,6 +82,13 @@ class UpdateSystemSettingsAction
                 'stored' => $dto->shareAllowDownload !== null ? ($dto->shareAllowDownload ? '1' : '0') : null,
                 'provided' => $dto->shareAllowDownload !== null,
             ],
+            SettingKey::SHARE_ALLOW_NEVER_EXPIRES->value => [
+                'enum' => SettingKey::SHARE_ALLOW_NEVER_EXPIRES,
+                'old' => $current->shareAllowNeverExpires,
+                'new' => $dto->shareAllowNeverExpires,
+                'stored' => $dto->shareAllowNeverExpires !== null ? ($dto->shareAllowNeverExpires ? '1' : '0') : null,
+                'provided' => $dto->shareAllowNeverExpires !== null,
+            ],
             SettingKey::ORGANIZATION_NAME->value => [
                 'enum' => SettingKey::ORGANIZATION_NAME,
                 'old' => $current->organizationName,

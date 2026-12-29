@@ -92,12 +92,16 @@ class SharedLinkRepositoryImplementation implements SharedLinkRepositoryInterfac
                 $filter->status === 'active',
                 static fn (Builder $query) => $query
                     ->whereNull('revoked_at')
-                    ->where('expires_at', '>', $now)
+                    ->where(static function (Builder $exp) use ($now): void {
+                        $exp->whereNull('expires_at')
+                            ->orWhere('expires_at', '>', $now);
+                    })
             )
             ->when(
                 $filter->status === 'expired',
                 static fn (Builder $query) => $query
                     ->whereNull('revoked_at')
+                    ->whereNotNull('expires_at')
                     ->where('expires_at', '<=', $now)
             )
             ->when(

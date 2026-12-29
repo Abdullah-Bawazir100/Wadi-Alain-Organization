@@ -14,5 +14,6 @@ final readonly class CreateSharedLinkDTO
         public ?bool $allowDownload = null,
         public ?string $password = null,
         public ?string $title = null,
+        public bool $neverExpires = false,
     ) {}
 }

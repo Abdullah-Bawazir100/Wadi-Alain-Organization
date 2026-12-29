@@ -46,12 +46,11 @@ return [
 
             'files' => [
                 /*
-                 * Include local user profile images and attachments only.
-                 * Cloud archive objects remain safely stored in the archive S3 bucket.
+                 * Database-only backups.
+                 * User profile images and attachments remain stored on disk and are
+                 * intentionally excluded from backup archives.
                  */
-                'include' => [
-                    storage_path('app/private/users'),
-                ],
+                'include' => [],
 
                 'exclude' => [
                     base_path('vendor'),
