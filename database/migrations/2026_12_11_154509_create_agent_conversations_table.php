@@ -19,6 +19,8 @@ return new class extends AiMigration
             $table->string('participant_type')->nullable();
             $table->unsignedBigInteger('participant_id')->nullable();
             $table->string('title');
+            $table->string('provider', 64)->nullable();
+            $table->string('model', 120)->nullable();
             $table->timestamps();
 
             $table->index(['participant_type', 'participant_id', 'updated_at'], 'participant_updated_at_index');

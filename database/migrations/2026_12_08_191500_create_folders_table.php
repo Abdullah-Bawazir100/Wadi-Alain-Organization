@@ -18,6 +18,8 @@ return new class extends Migration
             $table->foreignId('department_id')->nullable()->constrained('departments')->nullOnDelete();
             $table->foreignId('parent_id')->nullable()->constrained('folders')->nullOnDelete();
             $table->foreignId('created_by')->nullable()->constrained('users')->nullOnDelete();
+            $table->foreignId('deleted_by')->nullable()->constrained('users')->nullOnDelete();
+            $table->boolean('deleted_with_parent')->default(false)->index();
             $table->timestamps();
             $table->softDeletes();
 
