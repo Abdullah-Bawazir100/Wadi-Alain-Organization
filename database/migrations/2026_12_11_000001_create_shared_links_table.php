@@ -16,13 +16,14 @@ return new class extends Migration
             $table->id();
             $table->uuid('uuid')->unique();
             $table->char('token_hash', 64)->unique();
+            $table->text('token_encrypted')->nullable();
             $table->string('title')->nullable();
             $table->string('resource_type', 20);
             $table->unsignedBigInteger('resource_id');
             $table->foreignId('department_id')->nullable()->constrained('departments')->nullOnDelete();
             $table->foreignId('created_by')->nullable()->constrained('users')->nullOnDelete();
             $table->foreignId('revoked_by')->nullable()->constrained('users')->nullOnDelete();
-            $table->timestamp('expires_at')->index();
+            $table->timestamp('expires_at')->nullable()->index();
             $table->timestamp('revoked_at')->nullable()->index();
             $table->boolean('allow_view')->default(true);
             $table->boolean('allow_download')->default(true);
