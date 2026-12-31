@@ -18,6 +18,8 @@ return [
 
     'schedule_time' => (string) env('BACKUP_SCHEDULE_TIME', '02:00'),
 
+    'schedule_timezone' => (string) env('BACKUP_SCHEDULE_TIMEZONE', 'Asia/Aden'),
+
     'lock_key' => 'system-backup:operation',
 
     'lock_seconds' => (int) env('BACKUP_LOCK_SECONDS', 900),

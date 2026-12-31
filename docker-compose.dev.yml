@@ -91,6 +91,7 @@ services:
       BACKUP_AWS_BUCKET: ${BACKUP_AWS_BUCKET:-}
       BACKUP_AWS_PREFIX: ${BACKUP_AWS_PREFIX:-backups}
       BACKUP_SCHEDULE_TIME: ${BACKUP_SCHEDULE_TIME:-02:00}
+      BACKUP_SCHEDULE_TIMEZONE: ${BACKUP_SCHEDULE_TIMEZONE:-Asia/Aden}
       BACKUP_RESTORE_SKIP_SSL: ${BACKUP_RESTORE_SKIP_SSL:-true}
       MYSQL_DUMP_EXTRA_OPTIONS: ${MYSQL_DUMP_EXTRA_OPTIONS:---quick --skip-lock-tables --no-tablespaces --skip-ssl-verify-server-cert}
 
@@ -198,6 +199,7 @@ services:
       BACKUP_AWS_BUCKET: ${BACKUP_AWS_BUCKET:-}
       BACKUP_AWS_PREFIX: ${BACKUP_AWS_PREFIX:-backups}
       BACKUP_SCHEDULE_TIME: ${BACKUP_SCHEDULE_TIME:-02:00}
+      BACKUP_SCHEDULE_TIMEZONE: ${BACKUP_SCHEDULE_TIMEZONE:-Asia/Aden}
       BACKUP_RESTORE_SKIP_SSL: ${BACKUP_RESTORE_SKIP_SSL:-true}
       MYSQL_DUMP_EXTRA_OPTIONS: ${MYSQL_DUMP_EXTRA_OPTIONS:---quick --skip-lock-tables --no-tablespaces --skip-ssl-verify-server-cert}
 
@@ -215,6 +217,67 @@ services:
       AI_MAX_CONTEXT_MESSAGES: ${AI_MAX_CONTEXT_MESSAGES:-40}
       AI_MAX_MESSAGE_LENGTH: ${AI_MAX_MESSAGE_LENGTH:-4000}
       AI_RATE_LIMIT_PER_MINUTE: ${AI_RATE_LIMIT_PER_MINUTE:-20}
+
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+    networks:
+      - laravel_network
+
+  # ==================================================
+  # Laravel Scheduler (Automated Daily Backups)
+  # ==================================================
+  scheduler:
+    build:
+      context: .
+      dockerfile: Dockerfile.MultiStage
+      target: development
+      args:
+        UID: ${UID:-1000}
+        GID: ${GID:-1000}
+        APP_USER: appuser
+
+    user: "${UID:-1000}:${GID:-1000}"
+    container_name: laravel_scheduler
+    restart: unless-stopped
+
+    working_dir: /var/www/html
+    command: php artisan schedule:work
+
+    volumes:
+      - ./routes:/var/www/html/routes
+      - ./app:/var/www/html/app
+      - ./resources:/var/www/html/resources
+      - ./database:/var/www/html/database
+      - ./config:/var/www/html/config
+      - ./storage:/var/www/html/storage
+      - ./bootstrap:/var/www/html/bootstrap
+      - ./.env:/var/www/html/.env:ro
+
+    environment:
+      DB_CONNECTION: mysql
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_DATABASE: ${DB_DATABASE:-wadi_alain}
+      DB_USERNAME: ${DB_USERNAME:-wadi_user}
+      DB_PASSWORD: ${DB_PASSWORD:-StrongPassword123}
+      APP_KEY: ${APP_KEY}
+      APP_ENV: local
+      APP_DEBUG: "true"
+
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      CACHE_STORE: ${DOCKER_CACHE_STORE:-redis}
+      QUEUE_CONNECTION: ${QUEUE_CONNECTION:-database}
+
+      BACKUP_DISK: ${BACKUP_DISK:-backups_local}
+      BACKUP_QUEUE: ${BACKUP_QUEUE:-backups}
+      BACKUP_NAME: ${BACKUP_NAME:-wadi-alain-backups}
+      BACKUP_SCHEDULE_TIME: ${BACKUP_SCHEDULE_TIME:-02:00}
+      BACKUP_SCHEDULE_TIMEZONE: ${BACKUP_SCHEDULE_TIMEZONE:-Asia/Aden}
 
     depends_on:
       mysql:
