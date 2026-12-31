@@ -74,8 +74,8 @@ class RunBackupJob implements ShouldQueue
                 logName: 'backups',
                 event: ActivityEvent::BACKUP_COMPLETED->value,
                 description: $this->trigger === 'scheduled'
-                    ? 'اكتملت النسخة الاحتياطية التلقائية وتم حذف النسخة القديمة بأمان.'
-                    : 'اكتملت النسخة الاحتياطية اليدوية وتم حذف النسخة القديمة بأمان.',
+                    ? 'اكتملت النسخة الاحتياطية التلقائية بنجاح.'
+                    : 'اكتملت النسخة الاحتياطية اليدوية بنجاح.',
                 causer: $actor,
                 properties: [
                     'trigger' => $this->trigger,

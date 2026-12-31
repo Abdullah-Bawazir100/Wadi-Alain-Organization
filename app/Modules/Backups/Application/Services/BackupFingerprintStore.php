@@ -15,11 +15,20 @@ class BackupFingerprintStore
      */
     public function save(string $disk, string $backupPath, string $fingerprint): void
     {
+        // Forget copies that were deleted since
+        $history = array_filter(
+            $this->history($disk),
+            static fn (string $path): bool => Storage::disk($disk)->exists($path),
+            ARRAY_FILTER_USE_KEY
+        );
+        $history[$backupPath] = $fingerprint;
+
         $record = [
             'fingerprint' => $fingerprint,
             'disk' => $disk,
             'path' => $backupPath,
             'created_at' => now()->toISOString(),
+            'history' => $history,
         ];
 
         Cache::forever($this->cacheKey($disk), $record);
@@ -79,6 +88,37 @@ class BackupFingerprintStore
         } catch (Throwable) {
             return null;
         }
+    }
+
+    /**
+     * Fingerprint of every kept backup, by path. Records saved before several copies were
+     * kept only describe the latest one.
+     *
+     * @return array<string, string>
+     */
+    public function history(string $disk): array
+    {
+        $record = Cache::get($this->cacheKey($disk));
+
+        if (! is_array($record)) {
+            try {
+                $record = json_decode((string) Storage::disk($disk)->get($this->metadataPath()), true);
+            } catch (Throwable) {
+                $record = null;
+            }
+        }
+
+        if (! is_array($record)) {
+            return [];
+        }
+
+        if (is_array($record['history'] ?? null)) {
+            return array_filter($record['history'], 'is_string');
+        }
+
+        return is_string($record['path'] ?? null) && is_string($record['fingerprint'] ?? null)
+            ? [$record['path'] => $record['fingerprint']]
+            : [];
     }
 
     private function cacheKey(string $disk): string

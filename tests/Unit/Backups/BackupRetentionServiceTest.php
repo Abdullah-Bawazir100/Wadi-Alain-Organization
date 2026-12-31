@@ -9,6 +9,7 @@ use App\Modules\Backups\Domain\Contracts\BackupFingerprintCalculatorInterface;
 use App\Modules\Backups\Domain\Contracts\BackupRunnerInterface;
 use App\Modules\Backups\Domain\Exceptions\BackupCorruptedException;
 use App\Modules\Backups\Domain\Exceptions\BackupFailedException;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 use Mockery;
 use Tests\TestCase;
@@ -21,6 +22,7 @@ class BackupRetentionServiceTest extends TestCase
         config([
             'backup.disk' => 'backups_local',
             'backup.backup.name' => 'wadi-alain-backups',
+            'backup.keep_latest' => 1,
         ]);
 
         Storage::disk('backups_local')->put('wadi-alain-backups/backup-old.zip', 'old-valid-zip');
@@ -125,5 +127,55 @@ class BackupRetentionServiceTest extends TestCase
         Storage::disk('backups_local')->delete('wadi-alain-backups/backup-1.zip');
         $calculator->shouldReceive('calculate')->once()->andReturn('hash-aaa');
         $this->assertFalse($service->inspectChanges('backups_local')['unchanged']);
+    }
+
+    public function test_keeps_the_latest_different_backups_and_deletes_older_and_identical_ones(): void
+    {
+        Storage::fake('backups_local');
+        config([
+            'backup.disk' => 'backups_local',
+            'backup.backup.name' => 'wadi-alain-backups',
+            'backup.keep_latest' => 3,
+        ]);
+
+        $contents = ['a', 'b', 'c', 'd', 'b', 'b', 'e'];
+        $number = 0;
+
+        $runner = Mockery::mock(BackupRunnerInterface::class);
+        $runner->shouldReceive('run')->andReturnUsing(static function () use (&$number): void {
+            $number++;
+            Storage::disk('backups_local')->put("wadi-alain-backups/backup-{$number}.zip", "zip-{$number}");
+            touch(Storage::disk('backups_local')->path("wadi-alain-backups/backup-{$number}.zip"), 1_800_000_000 + $number);
+        });
+        $verifier = Mockery::mock(BackupArchiveVerifierInterface::class);
+        $verifier->shouldReceive('verify');
+        $calculator = Mockery::mock(BackupFingerprintCalculatorInterface::class);
+        $calculator->shouldReceive('calculate')->andReturnUsing(static function () use (&$number, $contents): string {
+            return 'hash-'.$contents[$number];
+        });
+
+        $service = new BackupRetentionService($runner, $verifier, $calculator);
+        $kept = [];
+
+        foreach ($contents as $ignored) {
+            $service->runWithAtomicRetention('backups_local');
+            // The metadata file must be enough on its own: restores and cache:clear empty the cache
+            Cache::flush();
+            $kept[] = array_map(
+                static fn (string $path): int => (int) preg_replace('/\D/', '', $path),
+                $service->listBackupZipPaths('backups_local')
+            );
+        }
+
+        $this->assertSame([
+            [1],
+            [1, 2],
+            [1, 2, 3],
+            [2, 3, 4],
+            [3, 4, 5], // same content as 2, which is replaced
+            [3, 4, 6], // same content as 5, which is replaced
+            [4, 6, 7],
+        ], $kept);
+        $this->assertSame('wadi-alain-backups/backup-7.zip', $service->findLatestBackupPath('backups_local'));
     }
 }

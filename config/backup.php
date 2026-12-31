@@ -36,7 +36,8 @@ return [
 
     'restore_skip_ssl' => (bool) env('BACKUP_RESTORE_SKIP_SSL', false),
 
-    'keep_latest' => 1,
+    // Number of different backups to keep; the oldest ones are deleted
+    'keep_latest' => (int) env('BACKUP_KEEP_LATEST', 10),
 
     /*
     |--------------------------------------------------------------------------
