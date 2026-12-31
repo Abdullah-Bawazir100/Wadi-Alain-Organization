@@ -12,7 +12,7 @@ use App\Shared\ActivityLog\DTOs\RecordActivityDTO;
 use App\Shared\ActivityLog\Enums\ActivityEvent;
 use Illuminate\Support\Facades\Cache;
 
-class RestoreLatestBackupAction
+class RestoreBackupAction
 {
     public function __construct(
         private readonly BackupRetentionService $retentionService,
@@ -20,12 +20,13 @@ class RestoreLatestBackupAction
     ) {}
 
     /**
+     * @param  string|null  $name  File name of the backup to restore; null means the latest one
      * @return array{status: string, disk: string, queue: string}
      *
      * @throws BackupInProgressException
      * @throws BackupNotFoundException
      */
-    public function execute(?User $actor = null): array
+    public function execute(?User $actor = null, ?string $name = null): array
     {
         $lockKey = (string) config('backup.lock_key', 'system-backup:operation');
         $probeLock = Cache::lock($lockKey, 10);
@@ -37,21 +38,25 @@ class RestoreLatestBackupAction
         $probeLock->release();
 
         $disk = (string) config('backup.disk', 'backups_local');
-        $latestPath = $this->retentionService->findLatestBackupPath($disk);
+        $backupPath = $name === null
+            ? $this->retentionService->findLatestBackupPath($disk)
+            : $this->retentionService->findBackupPathByName($name, $disk);
 
-        if ($latestPath === null) {
-            throw new BackupNotFoundException;
+        if ($backupPath === null) {
+            throw $name === null
+                ? new BackupNotFoundException
+                : new BackupNotFoundException('النسخة الاحتياطية المطلوبة لم تعد موجودة.');
         }
 
         $queueName = (string) config('backup.queue', 'backups');
 
-        RestoreBackupJob::dispatch(disk: $disk, backupPath: $latestPath, actorId: $actor?->id)
+        RestoreBackupJob::dispatch(disk: $disk, backupPath: $backupPath, actorId: $actor?->id)
             ->onQueue($queueName);
 
         $this->activityLogger->record(new RecordActivityDTO(
             logName: 'backups',
             event: ActivityEvent::BACKUP_RESTORE_REQUESTED->value,
-            description: 'تم طلب استعادة أحدث نسخة احتياطية وإضافتها إلى طابور المعالجة.',
+            description: 'تم طلب استعادة النسخة الاحتياطية ('.basename($backupPath).') وإضافتها إلى طابور المعالجة.',
             causer: $actor,
             properties: [
                 'disk' => $disk,

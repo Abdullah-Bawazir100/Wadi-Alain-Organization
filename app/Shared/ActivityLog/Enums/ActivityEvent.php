@@ -30,6 +30,7 @@ enum ActivityEvent: string
     case BACKUP_RESTORE_REQUESTED = 'backup_restore_requested';
     case BACKUP_RESTORED = 'backup_restored';
     case BACKUP_RESTORE_FAILED = 'backup_restore_failed';
+    case BACKUP_DOWNLOADED = 'backup_downloaded';
 
     public function label(): string
     {
@@ -60,6 +61,7 @@ enum ActivityEvent: string
             self::BACKUP_RESTORE_REQUESTED => 'طلب استعادة نسخة احتياطية',
             self::BACKUP_RESTORED => 'استعادة نسخة احتياطية',
             self::BACKUP_RESTORE_FAILED => 'فشل استعادة نسخة احتياطية',
+            self::BACKUP_DOWNLOADED => 'تنزيل نسخة احتياطية',
         };
     }
 

@@ -7,6 +7,7 @@ use App\Modules\Backups\Domain\Contracts\BackupFingerprintCalculatorInterface;
 use App\Modules\Backups\Domain\Contracts\BackupRunnerInterface;
 use App\Modules\Backups\Domain\Exceptions\BackupCorruptedException;
 use App\Modules\Backups\Domain\Exceptions\BackupFailedException;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
 use Throwable;
 
@@ -65,8 +66,8 @@ class BackupRetentionService
     }
 
     /**
-     * Execute a new backup, verify its integrity, and ONLY THEN delete previous backups
-     * so at most one verified backup remains without ever risking zero backups.
+     * Execute a new backup, verify its integrity, and ONLY THEN delete what it replaces:
+     * older copies with the same content, and anything beyond the newest `backup.keep_latest`.
      *
      * @return array{disk: string, path: string, size_bytes: int, deleted_old_count: int}
      *
@@ -91,10 +92,7 @@ class BackupRetentionService
         }
 
         // Pick newest created archive in case multiple files appeared
-        usort(
-            $newBackups,
-            static fn (string $a, string $b): int => $filesystem->lastModified($b) <=> $filesystem->lastModified($a)
-        );
+        $newBackups = $this->newestFirst($targetDisk, $newBackups);
         $newBackupPath = $newBackups[0];
 
         try {
@@ -110,7 +108,7 @@ class BackupRetentionService
 
         $deletedOldCount = 0;
 
-        foreach ($previousBackups as $oldPath) {
+        foreach ($this->supersededBackups($targetDisk, $previousBackups, $fingerprintBeforeRun) as $oldPath) {
             if ($oldPath !== $newBackupPath && $filesystem->exists($oldPath)) {
                 $filesystem->delete($oldPath);
                 $deletedOldCount++;
@@ -145,14 +143,81 @@ class BackupRetentionService
             return null;
         }
 
+        return $this->newestFirst($targetDisk, $paths)[0];
+    }
+
+    /**
+     * @return list<array{name: string, size_bytes: int, created_at: string}>
+     */
+    public function listBackups(?string $disk = null): array
+    {
+        $targetDisk = $disk ?? (string) config('backup.disk', 'backups_local');
         $filesystem = Storage::disk($targetDisk);
 
+        return array_map(static fn (string $path): array => [
+            'name' => basename($path),
+            'size_bytes' => (int) $filesystem->size($path),
+            'created_at' => (string) Carbon::createFromTimestampUTC($filesystem->lastModified($path))->toISOString(),
+        ], $this->newestFirst($targetDisk, $this->listBackupZipPaths($targetDisk)));
+    }
+
+    /**
+     * The name is only compared with the existing backups and never used to build a path.
+     */
+    public function findBackupPathByName(string $name, ?string $disk = null): ?string
+    {
+        $targetDisk = $disk ?? (string) config('backup.disk', 'backups_local');
+
+        foreach ($this->listBackupZipPaths($targetDisk) as $path) {
+            if (basename($path) === $name) {
+                return $path;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Previous backups that the new one makes unnecessary. The new one takes one of the
+     * `backup.keep_latest` places itself.
+     *
+     * @param  list<string>  $previousBackups
+     * @return list<string>
+     */
+    private function supersededBackups(string $disk, array $previousBackups, ?string $newFingerprint): array
+    {
+        $history = $this->fingerprintStore->history($disk);
+        $sameContent = [];
+        $different = [];
+
+        foreach ($this->newestFirst($disk, $previousBackups) as $path) {
+            if ($newFingerprint !== null && $newFingerprint !== '' && ($history[$path] ?? null) === $newFingerprint) {
+                $sameContent[] = $path;
+            } else {
+                $different[] = $path;
+            }
+        }
+
+        $keep = max(1, (int) config('backup.keep_latest', 10));
+
+        return [...$sameContent, ...array_slice($different, $keep - 1)];
+    }
+
+    /**
+     * @param  list<string>  $paths
+     * @return list<string>
+     */
+    private function newestFirst(string $disk, array $paths): array
+    {
+        $filesystem = Storage::disk($disk);
+
+        // File names contain the date, which settles copies made within the same second
         usort(
             $paths,
-            static fn (string $a, string $b): int => $filesystem->lastModified($b) <=> $filesystem->lastModified($a)
+            static fn (string $a, string $b): int => [$filesystem->lastModified($b), $b] <=> [$filesystem->lastModified($a), $a]
         );
 
-        return $paths[0];
+        return $paths;
     }
 
     /**
