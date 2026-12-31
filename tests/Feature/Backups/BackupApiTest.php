@@ -107,6 +107,28 @@ class BackupApiTest extends TestCase
         }
     }
 
+    public function test_backup_requests_do_not_use_up_the_restore_limit(): void
+    {
+        Queue::fake();
+        Storage::fake('backups_local');
+        config([
+            'backup.disk' => 'backups_local',
+            'backup.backup.name' => 'wadi-alain-backups',
+        ]);
+        Storage::disk('backups_local')->put('wadi-alain-backups/backup-latest.zip', 'zip-bytes');
+        $this->actingAsSuperAdmin();
+
+        for ($i = 0; $i < 5; $i++) {
+            $this->postJson('/api/v1/backups', ['confirm' => true])->assertStatus(202);
+        }
+
+        $this->postJson('/api/v1/backups', ['confirm' => true])->assertTooManyRequests();
+
+        $this->postJson('/api/v1/backups/restore', ['confirm' => true])->assertStatus(202);
+        $this->postJson('/api/v1/backups/restore', ['confirm' => true])->assertStatus(202);
+        $this->postJson('/api/v1/backups/restore', ['confirm' => true])->assertTooManyRequests();
+    }
+
     public function test_super_admin_restore_handles_missing_backup_and_queues_latest_valid_backup(): void
     {
         Queue::fake();

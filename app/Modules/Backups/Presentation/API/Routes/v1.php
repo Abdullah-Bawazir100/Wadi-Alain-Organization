@@ -11,10 +11,10 @@ Route::prefix('backups')
 
         Route::post('/', [BackupController::class, 'store'])
             ->name('backups.store')
-            ->middleware(['permission:'.SystemPermission::BACKUPS_CREATE->value, 'throttle:5,60']);
+            ->middleware(['permission:'.SystemPermission::BACKUPS_CREATE->value, 'throttle:5,60,backup-create:']);
 
         Route::post('restore', [BackupController::class, 'restore'])
             ->name('backups.restore')
-            ->middleware(['permission:'.SystemPermission::BACKUPS_RESTORE->value, 'throttle:2,60']);
+            ->middleware(['permission:'.SystemPermission::BACKUPS_RESTORE->value, 'throttle:2,60,backup-restore:']);
             
     });
