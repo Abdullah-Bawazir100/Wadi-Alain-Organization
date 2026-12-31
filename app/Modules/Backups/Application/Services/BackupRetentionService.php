@@ -7,6 +7,7 @@ use App\Modules\Backups\Domain\Contracts\BackupFingerprintCalculatorInterface;
 use App\Modules\Backups\Domain\Contracts\BackupRunnerInterface;
 use App\Modules\Backups\Domain\Exceptions\BackupCorruptedException;
 use App\Modules\Backups\Domain\Exceptions\BackupFailedException;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
 use Throwable;
 
@@ -143,6 +144,37 @@ class BackupRetentionService
         }
 
         return $this->newestFirst($targetDisk, $paths)[0];
+    }
+
+    /**
+     * @return list<array{name: string, size_bytes: int, created_at: string}>
+     */
+    public function listBackups(?string $disk = null): array
+    {
+        $targetDisk = $disk ?? (string) config('backup.disk', 'backups_local');
+        $filesystem = Storage::disk($targetDisk);
+
+        return array_map(static fn (string $path): array => [
+            'name' => basename($path),
+            'size_bytes' => (int) $filesystem->size($path),
+            'created_at' => (string) Carbon::createFromTimestampUTC($filesystem->lastModified($path))->toISOString(),
+        ], $this->newestFirst($targetDisk, $this->listBackupZipPaths($targetDisk)));
+    }
+
+    /**
+     * The name is only compared with the existing backups and never used to build a path.
+     */
+    public function findBackupPathByName(string $name, ?string $disk = null): ?string
+    {
+        $targetDisk = $disk ?? (string) config('backup.disk', 'backups_local');
+
+        foreach ($this->listBackupZipPaths($targetDisk) as $path) {
+            if (basename($path) === $name) {
+                return $path;
+            }
+        }
+
+        return null;
     }
 
     /**

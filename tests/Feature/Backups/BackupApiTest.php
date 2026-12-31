@@ -193,4 +193,54 @@ class BackupApiTest extends TestCase
 
         Queue::assertPushedOn('backups', RunBackupJob::class, static fn (RunBackupJob $job): bool => $job->trigger === 'manual' && $job->force === true);
     }
+
+    public function test_super_admin_can_list_download_and_restore_a_chosen_backup(): void
+    {
+        Queue::fake();
+        Storage::fake('backups_local');
+        config([
+            'backup.disk' => 'backups_local',
+            'backup.backup.name' => 'wadi-alain-backups',
+        ]);
+        $disk = Storage::disk('backups_local');
+        $disk->put('wadi-alain-backups/backup-old.zip', 'old-bytes');
+        $disk->put('wadi-alain-backups/backup-new.zip', 'new');
+        $disk->put('wadi-alain-backups/last-fingerprint.json', '{}');
+        $disk->put('secret.zip', 'outside the backup folder');
+        touch($disk->path('wadi-alain-backups/backup-old.zip'), 1_800_000_000);
+        touch($disk->path('wadi-alain-backups/backup-new.zip'), 1_800_000_060);
+
+        $this->getJson('/api/v1/backups')->assertUnauthorized();
+        $this->getJson('/api/v1/backups/download?name=backup-old.zip')->assertUnauthorized();
+
+        $regularUser = User::factory()->create(['is_active' => true, 'must_change_password' => false]);
+        $regularUser->givePermissionTo(SystemPermission::BACKUPS_CREATE->value);
+        Sanctum::actingAs($regularUser, ['*']);
+        $this->getJson('/api/v1/backups')->assertForbidden();
+        $this->getJson('/api/v1/backups/download?name=backup-old.zip')->assertForbidden();
+
+        $this->actingAsSuperAdmin();
+        $this->getJson('/api/v1/backups')
+            ->assertOk()
+            ->assertExactJsonStructure(['success', 'message', 'data' => ['*' => ['name', 'size_bytes', 'created_at']]])
+            ->assertJsonPath('data.*.name', ['backup-new.zip', 'backup-old.zip'])
+            ->assertJsonPath('data.1.size_bytes', 9)
+            ->assertJsonPath('data.1.created_at', '2027-01-15T08:00:00.000000Z');
+
+        $this->assertSame('old-bytes', $this->get('/api/v1/backups/download?name=backup-old.zip')
+            ->assertOk()
+            ->assertDownload('backup-old.zip')
+            ->streamedContent());
+        $this->assertTrue(Activity::query()->where('event', 'backup_downloaded')->exists());
+
+        foreach (['../secret.zip', 'secret.zip', 'last-fingerprint.json', 'missing.zip'] as $name) {
+            $this->getJson('/api/v1/backups/download?name='.urlencode($name))->assertNotFound();
+        }
+
+        $this->postJson('/api/v1/backups/restore', ['confirm' => true, 'name' => '../secret.zip'])->assertNotFound();
+        Queue::assertNothingPushed();
+
+        $this->postJson('/api/v1/backups/restore', ['confirm' => true, 'name' => 'backup-old.zip'])->assertStatus(202);
+        Queue::assertPushed(RestoreBackupJob::class, static fn (RestoreBackupJob $job): bool => $job->backupPath === 'wadi-alain-backups/backup-old.zip');
+    }
 }
