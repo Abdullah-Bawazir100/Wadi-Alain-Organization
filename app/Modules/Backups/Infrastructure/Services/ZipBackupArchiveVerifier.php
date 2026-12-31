@@ -53,7 +53,8 @@ class ZipBackupArchiveVerifier implements BackupArchiveVerifierInterface
                     continue;
                 }
 
-                $entryName = (string) ($stat['name'] ?? '');
+                // Archives made on Windows use "\" between folder and file names
+                $entryName = str_replace('\\', '/', (string) ($stat['name'] ?? ''));
                 $entrySize = (int) ($stat['size'] ?? 0);
 
                 if (str_starts_with($entryName, 'db-dumps/') && str_ends_with(strtolower($entryName), '.sql') && $entrySize > 0) {

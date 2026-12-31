@@ -26,6 +26,10 @@ return [
 
     'temp_directory' => storage_path('app/backup-temp'),
 
+    // "cli" runs mysqldump/mysql. "pdo" uses the PHP database connection only, for shared
+    // hosting that blocks PHP from starting external programs.
+    'database_engine' => (string) env('BACKUP_DATABASE_ENGINE', 'cli'),
+
     'restore_binary_path' => env('MYSQL_RESTORE_BINARY_PATH', ''),
 
     'restore_timeout_seconds' => (int) env('BACKUP_RESTORE_TIMEOUT_SECONDS', 600),
