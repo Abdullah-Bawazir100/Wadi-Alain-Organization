@@ -32,7 +32,15 @@ Schedule::job(
             // Safely fall back to config/env when database is unavailable
         }
 
-        return now()->format('H:i') === $targetTime;
+        $timezone = (string) config('backup.schedule_timezone', 'Asia/Aden');
+
+        try {
+            $currentTime = now($timezone)->format('H:i');
+        } catch (Throwable) {
+            $currentTime = now('UTC')->format('H:i');
+        }
+
+        return $currentTime === $targetTime;
     })
     ->withoutOverlapping()
     ->onOneServer();
